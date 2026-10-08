@@ -1,0 +1,262 @@
+crossloom(1)                general commands manual                crossloom(1)
+
+name
+       crossloom - modular tcp and udp proxy core
+
+synopsis
+       crossloom run <file>
+       crossloom check <file>
+       crossloom keygen
+       crossloom modules
+
+description
+       crossloom moves tcp streams and udp packets from inbounds to
+       outbounds. every connection is matched against an ordered list of
+       routes; the first match picks the outbound. nothing is implicit:
+       there are no default routes, no default limits and no filtering the
+       configuration did not ask for. policy belongs to whoever writes the
+       configuration or drives the api.
+
+       the same binary is both ends of a tunnel. a server runs a crossloom
+       inbound, a client runs a crossloom outbound, and a transport carries
+       the bytes between them.
+
+       modules register at build time. build tags decide which optional
+       modules are linked in; "crossloom modules" lists what a binary has.
+
+commands
+       run <file>
+              load the file, start everything in it and serve until sigint
+              or sigterm.
+
+       check <file>
+              parse the file and build every module without starting it. no
+              socket is opened and no device is created.
+
+       keygen print a random 32-byte key in unpadded base64url, suitable as
+              a user key.
+
+       modules
+              list the inbound, outbound and transport types in this binary.
+
+protocol
+       each stream carries one request. the protocol keeps no session
+       state, so streams are independent and any stream can go to any
+       server that knows the key.
+
+       request
+              version:u8 = 1
+              key_len:u8 key:[key_len]     1 to 255 bytes
+              command:u8                   1 tcp, 2 udp
+              address                      tcp: destination, udp: type 0
+
+       address
+              type:u8 then
+              0 none
+              1 ipv4:[4] port:u16
+              3 len:u8 domain:[len] port:u16
+              4 ipv6:[16] port:u16
+
+       response
+              status:u8. 0 ok, 1 unauthorized, 2 rejected, 3 refused,
+              4 network unreachable, 5 host unreachable, 6 timeout,
+              7 failure. any status but 0 is followed by close.
+
+       tcp    after an ok status the stream is raw bytes in both directions.
+              half-close is forwarded when the transport supports it.
+
+       udp    after an ok status the stream carries frames:
+              len:u16 address payload:[len]
+              len covers the payload only. the client sends one frame per
+              datagram with its destination; the server answers with the
+              address the reply came from.
+
+       there is no encryption or framing below the request. confidentiality,
+       integrity and looks are the transport's job.
+
+transports
+       a transport hands the core a reliable, ordered byte stream (a
+       net.Conn): a dialer on the client, a listener on the server. how it
+       gets there - tls, quic, audio in a call, anything - is its own
+       business. datagram support is not part of the interface yet; udp
+       goes over the stream.
+
+       mock   plain tcp, no encryption. for testing and as a template for
+              real transports.
+              dialer:   address: host:port
+              listener: listen: host:port
+
+inbounds
+       crossloom
+              accept protocol streams from a transport.
+              transport: {type, settings}     listener spec
+              request_timeout: duration       optional, 0 waits forever
+
+       socks  socks5 (rfc 1928), no authentication. connect and udp
+              associate; bind is answered with "command not supported".
+              socks4 and username/password auth are not implemented.
+              listen: host:port
+              handshake_timeout: duration     optional, 0 waits forever
+
+       http   http connect proxy. other methods get 501; plain http
+              proxying is not implemented.
+              listen: host:port
+              handshake_timeout: duration     optional, 0 waits forever
+
+       tun    build tag with_tun. terminates ip packets from a tun device
+              in gvisor netstack. tcp and udp over ipv4 and ipv6. the tcp
+              handshake with the local app completes only after the
+              outbound connects, so a refused destination gets a rst.
+              each udp 5-tuple is a separate connection.
+              name: tun0              linux: create or attach to a device
+              fd: 3                   linux, android, macos: use an open
+                                      descriptor (macos expects utun)
+              mtu: 1500               required
+              udp_timeout: duration   required; idle time before a udp
+                                      flow closes, 0 keeps it until the
+                                      inbound closes
+              exactly one of name and fd. the module does not assign
+              addresses, bring the device up or install routes; do that
+              yourself and keep the server's address off the tunnel.
+              windows is not supported.
+
+outbounds
+       direct dial the destination from this host. domains are resolved by
+              the system resolver. no filtering of any kind.
+
+       block  refuse everything with "rejected".
+
+       crossloom
+              send connections to a crossloom server.
+              transport: {type, settings}     dialer spec
+              key: string                     a user key on the server
+              early: bool                     optional, default false
+
+              with early set, the outbound returns as soon as the request
+              is written and reads the status with the first reply bytes.
+              this saves a round trip; the cost is that the inbound has
+              already told its client "connected" when a rejection
+              arrives, so the client sees a closed connection instead of
+              an error code.
+
+routing
+       routes are an ordered list. a connection takes the first route
+       whose conditions all match; no match rejects it. a list inside a
+       condition matches if any element matches. omitted conditions match
+       everything.
+
+       inbound: [tag]          inbound tag
+       network: tcp | udp
+       user: [name]            authenticated user
+       domain: [name]          exact domain, case-insensitive
+       domain_suffix: [name]   name itself or any subdomain
+       cidr: [prefix]          ip destinations only; domains never match
+       port: ["443", "1000-2000"]
+       outbound: tag           required
+
+       udp is routed per packet with the routes in force at that moment.
+       a udp connection may use several outbounds.
+
+users
+       users map a key to a name. a crossloom inbound looks the key up,
+       rejects unknown keys and puts the name on the connection for routes,
+       statistics and events. the key itself never leaves the core.
+       connections from other inbounds have no user.
+
+api
+       json over http, enabled by the api section of the file.
+       listen: host:port or unix:/path
+       token: string           optional; when set, every request needs
+                               "authorization: bearer <token>"
+
+       the api has no tls. bind it to loopback or a unix socket, or put a
+       tls proxy in front of it.
+
+       get    /v1/state                 users, inbounds, outbounds, routes
+       get    /v1/modules               types built into the binary
+       get    /v1/users
+       put    /v1/users/{name}          {"key": "..."}
+       delete /v1/users/{name}
+       get    /v1/inbounds
+       put    /v1/inbounds/{tag}        {"type": "...", "settings": {...}}
+       delete /v1/inbounds/{tag}
+       get    /v1/outbounds
+       put    /v1/outbounds/{tag}       {"type": "...", "settings": {...}}
+       delete /v1/outbounds/{tag}
+       get    /v1/routes
+       put    /v1/routes                [route, ...] replaces the list
+       get    /v1/connections           filters: id, user, inbound, outbound
+       delete /v1/connections           same filters, or ?all; returns
+                                        {"closed": n}
+       get    /v1/stats                 byte totals per user, inbound and
+                                        outbound, closed and live
+       get    /v1/events                ndjson stream of open, close and
+                                        reject events
+
+       changes return 204. errors return {"error": "..."} with 400 for bad
+       input, 404 for a missing name and 409 for a conflict: a key owned by
+       another user, a route to a missing outbound, or deleting an outbound
+       a route uses. unknown json fields are errors.
+
+       replacing an inbound closes the old one before starting the new
+       one. replacing an outbound or a user leaves open connections alone;
+       close them through /v1/connections if needed. an events subscriber
+       that falls 1024 events behind is disconnected.
+
+configuration
+       yaml with the same shapes as the api. unknown fields are errors.
+       the file is the initial state; changes made through the api are not
+       written back.
+
+       server:
+              api:
+                listen: unix:/run/crossloom.sock
+              users:
+                - name: alice
+                  key: <crossloom keygen>
+              inbounds:
+                - tag: in
+                  type: crossloom
+                  settings:
+                    transport:
+                      type: mock
+                      settings: {listen: "0.0.0.0:7000"}
+                    request_timeout: 10s
+              outbounds:
+                - {tag: direct, type: direct}
+                - {tag: block, type: block}
+              routes:
+                - {cidr: [127.0.0.0/8, 10.0.0.0/8], outbound: block}
+                - {user: [alice], outbound: direct}
+
+       client:
+              inbounds:
+                - tag: socks
+                  type: socks
+                  settings: {listen: "127.0.0.1:1080"}
+              outbounds:
+                - tag: proxy
+                  type: crossloom
+                  settings:
+                    transport:
+                      type: mock
+                      settings: {address: "server.example:7000"}
+                    key: <alice's key>
+              routes:
+                - outbound: proxy
+
+signals
+       sigint, sigterm
+              close inbounds, end open connections and exit.
+
+build
+       requires go 1.27+.
+              go tool mage -d build                    -> bin/crossloom
+              TAGS=with_tun go tool mage -d build      -> with tun
+              go build -tags with_tun ./cmd/crossloom
+
+       a module is a package that registers itself in init(); add a
+       blank import to cmd/crossloom, behind a build tag if it is optional.
+
+license
+       the unlicense (public domain).
