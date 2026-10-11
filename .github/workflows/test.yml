@@ -1,0 +1,38 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go vet -tags with_tun ./...
+      - run: GOOS=darwin go vet -tags with_tun ./...
+      - run: GOOS=windows go vet -tags with_tun ./...
+      - name: default build has no tun
+        run: |
+          go tool mage
+          if bin/crossloom modules | grep -qw tun; then
+            echo 'the default binary registered the tun inbound' >&2
+            exit 1
+          fi
+          if go list -deps ./cmd/crossloom | grep -Fx 'github.com/crossloom/crossloom/inbound/tun'; then
+            echo 'the default binary links the tun inbound' >&2
+            exit 1
+          fi
+      - name: tun build
+        run: |
+          go tool mage tun
+          bin/crossloom modules | grep -w tun
