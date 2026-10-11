@@ -1,0 +1,31 @@
+name: feature request
+description: propose a protocol, module or cli change
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: area
+      options:
+        - core / protocol
+        - transport
+        - inbound
+        - egress
+        - inspector
+        - cli / build
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: proposal
+      placeholder: what should change and how it fits crossloom's architecture
+    validations:
+      required: true
+  - type: textarea
+    id: rationale
+    attributes:
+      label: rationale
+      placeholder: concrete use case and why it belongs in core rather than an external client or panel
+    validations:
+      required: true
