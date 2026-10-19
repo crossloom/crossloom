@@ -34,8 +34,8 @@ type inbound struct {
 
 // snapshot is the read-only view used on the connection path.
 type snapshot struct {
-	keys      map[string]string // key -> user name
-	users     map[string]string // user name -> key
+	keys      map[string]*account // key -> account
+	users     map[string]*account // user name -> account
 	outbounds map[string]outbound
 	rules     []rule
 	routes    []Rule
@@ -55,7 +55,7 @@ type Core struct {
 func New() *Core {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Core{ctx: ctx, cancel: cancel, inbounds: make(map[string]inbound)}
-	c.live.Store(&snapshot{keys: map[string]string{}, users: map[string]string{}, outbounds: map[string]outbound{}})
+	c.live.Store(&snapshot{keys: map[string]*account{}, users: map[string]*account{}, outbounds: map[string]outbound{}})
 	c.tracker.init()
 	return c
 }
@@ -109,7 +109,7 @@ func (c *Core) Snapshot() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := c.live.Load()
-	return State{Users: c.usersLocked(s), Inbounds: c.inboundsLocked(), Outbounds: outboundsOf(s), Routes: slices.Clone(s.routes)}
+	return State{Users: usersOf(s), Inbounds: c.inboundsLocked(), Outbounds: outboundsOf(s), Routes: slices.Clone(s.routes)}
 }
 
 // Close stops all inbounds, ends all connections and closes all outbounds.
@@ -123,63 +123,13 @@ func (c *Core) Close() error {
 	c.inbounds = map[string]inbound{}
 	c.cancel()
 	c.tracker.stop()
+	for _, a := range c.live.Load().users {
+		a.stopTimer()
+	}
 	for _, out := range c.live.Load().outbounds {
 		err = errors.Join(err, out.inst.Close())
 	}
 	return err
-}
-
-func (c *Core) Users() []User {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.usersLocked(c.live.Load())
-}
-
-func (c *Core) usersLocked(s *snapshot) []User {
-	out := make([]User, 0, len(s.users))
-	for _, name := range slices.Sorted(maps.Keys(s.users)) {
-		out = append(out, User{Name: name, Key: s.users[name]})
-	}
-	return out
-}
-
-// PutUser creates or replaces a user. Existing connections are not touched.
-func (c *Core) PutUser(u User) error {
-	if u.Name == "" {
-		return errors.New("user name is required")
-	}
-	if len(u.Key) == 0 || len(u.Key) > 255 {
-		return errors.New("user key must be 1 to 255 bytes")
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	s := c.live.Load()
-	if owner, ok := s.keys[u.Key]; ok && owner != u.Name {
-		return fmt.Errorf("%w: key belongs to user %q", ErrConflict, owner)
-	}
-	n := s.clone()
-	if old, ok := n.users[u.Name]; ok {
-		delete(n.keys, old)
-	}
-	n.users[u.Name], n.keys[u.Key] = u.Key, u.Name
-	c.live.Store(n)
-	return nil
-}
-
-// DeleteUser removes a user. Existing connections are not touched.
-func (c *Core) DeleteUser(name string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	s := c.live.Load()
-	key, ok := s.users[name]
-	if !ok {
-		return fmt.Errorf("user %q: %w", name, ErrNotFound)
-	}
-	n := s.clone()
-	delete(n.users, name)
-	delete(n.keys, key)
-	c.live.Store(n)
-	return nil
 }
 
 func outboundsOf(s *snapshot) []Module {

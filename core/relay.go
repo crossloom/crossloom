@@ -27,25 +27,51 @@ func reply(v any, err error) error {
 	return nil
 }
 
-// admit resolves the user and, for TCP, the outbound.
-func (h handler) admit(m *crossloom.Metadata) (*snapshot, error) {
+// admit resolves the user and takes a connection slot from it. release
+// must be called when admit returns a nil error.
+func (h handler) admit(m *crossloom.Metadata) (*snapshot, *account, error) {
 	m.Inbound, m.User = h.tag, ""
 	s := h.c.live.Load()
-	if m.Key != "" {
-		name, ok := s.keys[m.Key]
-		m.Key = ""
-		if !ok {
-			return nil, crossloom.ErrUnauthorized
-		}
-		m.User = name
+	if m.Key == "" {
+		return s, nil, nil
 	}
-	return s, nil
+	a, ok := s.keys[m.Key]
+	m.Key = ""
+	if !ok {
+		return nil, nil, crossloom.ErrUnauthorized
+	}
+	m.User = a.limits.Load().Name
+	if err := a.acquire(); err != nil {
+		return nil, nil, err
+	}
+	return s, a, nil
+}
+
+// meter applies a user's limits to a connection's traffic.
+type meter struct {
+	c    *Core
+	a    *account
+	user string
+}
+
+func (m meter) take(ctx context.Context, n int, down bool) error {
+	if m.a == nil {
+		return nil
+	}
+	err := m.a.take(ctx, n, down)
+	if errors.Is(err, ErrQuota) {
+		m.c.CloseConnections(Filter{User: m.user})
+	}
+	return err
 }
 
 func (h handler) HandleTCP(ctx context.Context, in net.Conn, m *crossloom.Metadata) {
 	defer in.Close()
 	m.Network = crossloom.TCP
-	s, err := h.admit(m)
+	s, a, err := h.admit(m)
+	if a != nil {
+		defer a.release()
+	}
 	var tag string
 	if err == nil {
 		var ok bool
@@ -72,19 +98,19 @@ func (h handler) HandleTCP(ctx context.Context, in net.Conn, m *crossloom.Metada
 		err = rerr
 	}
 	if err == nil {
-		err = relayTCP(ctx, in, out, l)
+		err = relayTCP(ctx, in, out, l, meter{h.c, a, m.User})
 	}
 	h.c.finish(c, err)
 }
 
 var buffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
 
-func relayTCP(ctx context.Context, in, out net.Conn, l *leg) error {
+func relayTCP(ctx context.Context, in, out net.Conn, l *leg, mt meter) error {
 	stop := context.AfterFunc(ctx, func() { in.Close(); out.Close() })
 	defer stop()
 	errs := make(chan error, 2)
-	go func() { errs <- pipe(out, in, &l.up) }()
-	go func() { errs <- pipe(in, out, &l.down) }()
+	go func() { errs <- pipe(ctx, out, in, &l.up, mt, false) }()
+	go func() { errs <- pipe(ctx, in, out, &l.down, mt, true) }()
 	err := <-errs
 	if err != nil {
 		in.Close()
@@ -99,12 +125,15 @@ func relayTCP(ctx context.Context, in, out net.Conn, l *leg) error {
 
 // pipe copies src to dst. At EOF it half-closes dst if dst supports it;
 // otherwise dst stays open until the other direction ends.
-func pipe(dst, src net.Conn, n *atomic.Uint64) error {
+func pipe(ctx context.Context, dst, src net.Conn, n *atomic.Uint64, mt meter, down bool) error {
 	buf := buffers.Get().(*[32 << 10]byte)
 	defer buffers.Put(buf)
 	for {
 		r, err := src.Read(buf[:])
 		if r > 0 {
+			if err := mt.take(ctx, r, down); err != nil {
+				return err
+			}
 			w, werr := dst.Write(buf[:r])
 			n.Add(uint64(w))
 			if werr != nil {
@@ -126,7 +155,12 @@ func pipe(dst, src net.Conn, n *atomic.Uint64) error {
 func (h handler) HandleUDP(ctx context.Context, in crossloom.PacketConn, m *crossloom.Metadata) {
 	defer in.Close()
 	m.Network = crossloom.UDP
-	if _, err := h.admit(m); err != nil {
+	_, a, err := h.admit(m)
+	if a != nil {
+		defer a.release()
+	}
+	mt := meter{h.c, a, m.User}
+	if err != nil {
 		h.c.reject(m, err)
 		_ = reply(in, err)
 		return
@@ -147,7 +181,6 @@ func (h handler) HandleUDP(ctx context.Context, in crossloom.PacketConn, m *cros
 	legs := map[string]crossloom.PacketConn{}
 	var readers sync.WaitGroup
 	buf := make([]byte, protocol.MaxFrame)
-	var err error
 	for {
 		var n int
 		var dest crossloom.Addr
@@ -183,6 +216,9 @@ func (h handler) HandleUDP(ctx context.Context, in crossloom.PacketConn, m *cros
 					if err != nil {
 						break
 					}
+					if mt.take(ctx, n, true) != nil {
+						break
+					}
 					if w, err := in.WritePacket(p[:n], src); err == nil {
 						l.down.Add(uint64(w))
 					} else {
@@ -196,6 +232,9 @@ func (h handler) HandleUDP(ctx context.Context, in crossloom.PacketConn, m *cros
 				mu.Unlock()
 				out.Close()
 			})
+		}
+		if err = mt.take(ctx, n, false); err != nil {
+			break
 		}
 		if w, werr := out.WritePacket(buf[:n], dest); werr == nil {
 			l.up.Add(uint64(w))
