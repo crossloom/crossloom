@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/crossloom/crossloom/pkg/crossloom"
 )
@@ -14,9 +15,19 @@ type State struct {
 	Routes    []Rule   `json:"routes"`
 }
 
+// limits are off when absent or zero
 type User struct {
 	Name string `json:"name"`
 	Key  string `json:"key"`
+	// bytes per second, shared by all the user's connections. up is toward
+	// the destination
+	UpRate   uint64 `json:"up_rate,omitempty"`
+	DownRate uint64 `json:"down_rate,omitempty"`
+	// cap on Used, both directions together
+	Quota uint64 `json:"quota,omitempty"`
+	// ends the user's connections and refuses new ones from then on
+	Expires        time.Time `json:"expires,omitzero"`
+	MaxConnections int       `json:"max_connections,omitempty"`
 }
 
 type Module struct {

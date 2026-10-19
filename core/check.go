@@ -21,6 +21,8 @@ func Check(s State) error {
 			return fmt.Errorf("users[%d]: duplicate name %q", i, u.Name)
 		case keys[u.Key]:
 			return fmt.Errorf("users[%d]: duplicate key", i)
+		case u.MaxConnections < 0:
+			return fmt.Errorf("users[%d]: max_connections must not be negative", i)
 		}
 		names[u.Name], keys[u.Key] = true, true
 	}
