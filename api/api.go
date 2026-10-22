@@ -271,27 +271,22 @@ func (h handlers) stats(w http.ResponseWriter, _ *http.Request) {
 }
 
 // events streams newline-delimited JSON events until the client
-// disconnects or falls behind by more than core.EventBuffer events.
+// disconnects.
 func (h handlers) events(w http.ResponseWriter, r *http.Request) {
-	events, stop := h.c.Subscribe()
-	defer stop()
+	sub := h.c.Subscribe()
+	defer sub.Close()
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.WriteHeader(http.StatusOK)
 	rc := http.NewResponseController(w)
 	_ = rc.Flush()
 	enc := json.NewEncoder(w)
-	ctx := r.Context()
 	for {
-		select {
-		case <-ctx.Done():
+		ev, err := sub.Next(r.Context())
+		if err != nil {
 			return
-		case ev, ok := <-events:
-			if !ok {
-				return
-			}
-			if enc.Encode(ev) != nil || rc.Flush() != nil {
-				return
-			}
+		}
+		if enc.Encode(ev) != nil || rc.Flush() != nil {
+			return
 		}
 	}
 }

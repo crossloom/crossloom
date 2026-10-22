@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"net"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -53,11 +54,6 @@ type Stats struct {
 	Outbounds   map[string]Totals `json:"outbounds"`
 }
 
-// EventBuffer is how many events a subscriber may fall behind by. A
-// subscriber that falls further behind is disconnected rather than
-// slowing down connections.
-const EventBuffer = 1024
-
 type leg struct{ up, down atomic.Uint64 }
 
 type conn struct {
@@ -73,14 +69,14 @@ type tracker struct {
 	next     uint64
 	conns    map[uint64]*conn
 	closed   Stats
-	watchers map[chan Event]struct{}
+	watchers map[*Subscription]struct{}
 	active   sync.WaitGroup
 	stopped  bool
 }
 
 func (t *tracker) init() {
 	t.conns = map[uint64]*conn{}
-	t.watchers = map[chan Event]struct{}{}
+	t.watchers = map[*Subscription]struct{}{}
 	t.closed = Stats{Users: map[string]Totals{}, Inbounds: map[string]Totals{}, Outbounds: map[string]Totals{}}
 }
 
@@ -189,32 +185,77 @@ func (t *tracker) reject(m *crossloom.Metadata, err error) {
 }
 
 func (t *tracker) emitLocked(ev Event) {
-	for ch := range t.watchers {
+	for sub := range t.watchers {
+		sub.push(ev)
+	}
+}
+
+// Subscription receives events in order. Events wait in memory until
+// Next takes them, however far behind the subscriber is.
+type Subscription struct {
+	t      *tracker
+	mu     sync.Mutex
+	queue  []Event
+	ready  chan struct{}
+	closed bool
+}
+
+func (s *Subscription) push(ev Event) {
+	s.mu.Lock()
+	s.queue = append(s.queue, ev)
+	s.mu.Unlock()
+	select {
+	case s.ready <- struct{}{}:
+	default:
+	}
+}
+
+// Next returns the next event, waiting for one if needed. It fails when
+// ctx ends or the subscription is closed.
+func (s *Subscription) Next(ctx context.Context) (Event, error) {
+	for {
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return Event{}, net.ErrClosed
+		}
+		if len(s.queue) > 0 {
+			ev := s.queue[0]
+			s.queue[0] = Event{}
+			s.queue = s.queue[1:]
+			s.mu.Unlock()
+			return ev, nil
+		}
+		s.mu.Unlock()
 		select {
-		case ch <- ev:
-		default:
-			delete(t.watchers, ch)
-			close(ch)
+		case <-ctx.Done():
+			return Event{}, ctx.Err()
+		case <-s.ready:
 		}
 	}
 }
 
-// Subscribe returns a channel of events and a function that ends the
-// subscription. The channel is closed when the subscription ends or the
-// subscriber falls more than EventBuffer events behind.
-func (t *tracker) Subscribe() (<-chan Event, func()) {
-	ch := make(chan Event, EventBuffer)
+// Close ends the subscription and drops queued events.
+func (s *Subscription) Close() {
+	s.t.mu.Lock()
+	delete(s.t.watchers, s)
+	s.t.mu.Unlock()
+	s.mu.Lock()
+	s.closed, s.queue = true, nil
+	s.mu.Unlock()
+	select {
+	case s.ready <- struct{}{}:
+	default:
+	}
+}
+
+// Subscribe starts receiving events.
+func (t *tracker) Subscribe() *Subscription {
+	s := &Subscription{t: t, ready: make(chan struct{}, 1)}
 	t.mu.Lock()
-	t.watchers[ch] = struct{}{}
+	t.watchers[s] = struct{}{}
 	t.mu.Unlock()
-	return ch, sync.OnceFunc(func() {
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		if _, ok := t.watchers[ch]; ok {
-			delete(t.watchers, ch)
-			close(ch)
-		}
-	})
+	return s
 }
 
 // Filter selects connections. Empty fields match everything.
