@@ -1,6 +1,7 @@
-// Package socks implements a SOCKS5 server (RFC 1928) with CONNECT and UDP
-// ASSOCIATE and no authentication. BIND is answered with "command not
-// supported".
+// Package socks implements a SOCKS server on one port: SOCKS5 (RFC 1928)
+// with CONNECT and UDP ASSOCIATE, username/password authentication
+// (RFC 1929), and SOCKS4 and SOCKS4a with CONNECT. BIND is answered with
+// "command not supported" in SOCKS5 and "rejected" in SOCKS4.
 //
 // Closing the inbound stops accepting; connections already handed to the
 // core continue.
@@ -16,6 +17,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -50,6 +52,10 @@ type settings struct {
 	// HandshakeTimeout bounds the negotiation and request. Zero waits
 	// forever.
 	HandshakeTimeout crossloom.Duration `json:"handshake_timeout"`
+	// Auth requires credentials and uses them as the user key: the
+	// password in SOCKS5, the user ID in SOCKS4. Without it no credentials
+	// are asked for and SOCKS4 user IDs are ignored.
+	Auth bool `json:"auth"`
 }
 
 type inbound struct {
@@ -107,18 +113,33 @@ func (in *inbound) serve(ctx context.Context, c *net.TCPConn, h crossloom.Handle
 		_ = c.SetDeadline(time.Now().Add(time.Duration(in.HandshakeTimeout)))
 	}
 	r := bufio.NewReader(c)
-	cmd, dest, err := handshake(c, r)
+	m := &crossloom.Metadata{Source: unmap(c.RemoteAddr().(*net.TCPAddr).AddrPort())}
+	ver, err := r.ReadByte()
+	if err != nil {
+		c.Close()
+		return
+	}
+	var cmd byte
+	switch ver {
+	case 5:
+		cmd, err = in.handshake5(c, r, m)
+	case 4:
+		cmd, err = in.handshake4(c, r, m)
+	default:
+		err = errProtocol
+	}
 	if err != nil {
 		c.Close()
 		return
 	}
 	_ = c.SetDeadline(time.Time{})
-	m := &crossloom.Metadata{Source: unmap(c.RemoteAddr().(*net.TCPAddr).AddrPort()), Dest: dest}
-	switch cmd {
-	case cmdConnect:
+	switch {
+	case ver == 4:
+		h.HandleTCP(ctx, &conn4{conn{TCPConn: c, r: r}}, m)
+	case cmd == cmdConnect:
 		h.HandleTCP(ctx, &conn{TCPConn: c, r: r}, m)
-	case cmdAssociate:
-		associate(ctx, c, r, dest, m, h)
+	case cmd == cmdAssociate:
+		associate(ctx, c, r, m.Dest, m, h)
 	}
 }
 
@@ -126,55 +147,146 @@ func unmap(ap netip.AddrPort) netip.AddrPort {
 	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
 }
 
-// handshake negotiates "no authentication" and reads the request. It
-// answers errors itself.
-func handshake(c net.Conn, r *bufio.Reader) (byte, crossloom.Addr, error) {
-	var head [2]byte
-	if _, err := io.ReadFull(r, head[:]); err != nil {
-		return 0, crossloom.Addr{}, err
+// handshake5 negotiates a method and reads the request, after the
+// version byte. It answers errors itself.
+func (in *inbound) handshake5(c net.Conn, r *bufio.Reader, m *crossloom.Metadata) (byte, error) {
+	n, err := r.ReadByte()
+	if err != nil {
+		return 0, err
 	}
-	if head[0] != 5 {
-		return 0, crossloom.Addr{}, errProtocol
-	}
-	methods := make([]byte, head[1])
+	methods := make([]byte, n)
 	if _, err := io.ReadFull(r, methods); err != nil {
-		return 0, crossloom.Addr{}, err
+		return 0, err
+	}
+	want := byte(0)
+	if in.Auth {
+		want = 2
 	}
 	method := byte(0xff)
-	for _, m := range methods {
-		if m == 0 {
-			method = 0
-		}
+	if slices.Contains(methods, want) {
+		method = want
 	}
-	if _, err := c.Write([]byte{5, method}); err != nil || method != 0 {
-		return 0, crossloom.Addr{}, errProtocol
+	if _, err := c.Write([]byte{5, method}); err != nil || method == 0xff {
+		return 0, errProtocol
+	}
+	if method == 2 {
+		if m.Key, err = userPass(c, r); err != nil {
+			return 0, err
+		}
 	}
 	var req [3]byte
 	if _, err := io.ReadFull(r, req[:]); err != nil {
-		return 0, crossloom.Addr{}, err
+		return 0, err
 	}
 	if req[0] != 5 {
-		return 0, crossloom.Addr{}, errProtocol
+		return 0, errProtocol
 	}
 	dest, err := readAddr(r)
 	if err != nil {
 		if errors.Is(err, errAddressType) {
 			writeReply(c, repAddressType, netip.AddrPort{})
 		}
-		return 0, crossloom.Addr{}, err
+		return 0, err
 	}
 	switch req[1] {
 	case cmdConnect:
 		if !dest.IsValid() {
 			writeReply(c, repFailure, netip.AddrPort{})
-			return 0, crossloom.Addr{}, errProtocol
+			return 0, errProtocol
 		}
 	case cmdAssociate:
 	default:
 		writeReply(c, repCommand, netip.AddrPort{})
-		return 0, crossloom.Addr{}, fmt.Errorf("socks: command %d not supported", req[1])
+		return 0, fmt.Errorf("socks: command %d not supported", req[1])
 	}
-	return req[1], dest, nil
+	m.Dest = dest
+	return req[1], nil
+}
+
+// userPass runs RFC 1929 and returns the password. Whether the password
+// is a known key is decided by the core; the sub-negotiation itself
+// always succeeds once it is well formed.
+func userPass(c net.Conn, r *bufio.Reader) (string, error) {
+	var b [2]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return "", err
+	}
+	if b[0] != 1 {
+		return "", errProtocol
+	}
+	if _, err := r.Discard(int(b[1])); err != nil { // username is not used
+		return "", err
+	}
+	plen, err := r.ReadByte()
+	if err != nil {
+		return "", err
+	}
+	pass := make([]byte, plen)
+	if _, err := io.ReadFull(r, pass); err != nil {
+		return "", err
+	}
+	if plen == 0 {
+		c.Write([]byte{1, 1})
+		return "", errProtocol
+	}
+	if _, err := c.Write([]byte{1, 0}); err != nil {
+		return "", err
+	}
+	return string(pass), nil
+}
+
+const (
+	rep4Granted  = 90
+	rep4Rejected = 91
+)
+
+// handshake4 reads a SOCKS4 or SOCKS4a request after the version byte.
+func (in *inbound) handshake4(c net.Conn, r *bufio.Reader, m *crossloom.Metadata) (byte, error) {
+	var b [7]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return 0, err
+	}
+	cmd, port := b[0], binary.BigEndian.Uint16(b[1:3])
+	ip := netip.AddrFrom4([4]byte(b[3:7]))
+	user, err := readNul(r)
+	if err != nil {
+		return 0, err
+	}
+	dest := crossloom.Addr{IP: ip, Port: port}
+	// SOCKS4a: 0.0.0.x with x != 0 means a domain follows.
+	if b[3] == 0 && b[4] == 0 && b[5] == 0 && b[6] != 0 {
+		domain, err := readNul(r)
+		if err != nil {
+			return 0, err
+		}
+		dest = crossloom.Addr{Domain: domain, Port: port}
+	}
+	if cmd != cmdConnect || !dest.IsValid() || len(dest.Domain) > 255 {
+		writeReply4(c, rep4Rejected)
+		return 0, errProtocol
+	}
+	if in.Auth {
+		if user == "" {
+			writeReply4(c, rep4Rejected)
+			return 0, errProtocol
+		}
+		m.Key = user
+	}
+	m.Dest = dest
+	return cmd, nil
+}
+
+func readNul(r *bufio.Reader) (string, error) {
+	b, err := r.ReadSlice(0)
+	if err != nil {
+		return "", err
+	}
+	return string(b[:len(b)-1]), nil
+}
+
+func writeReply4(c net.Conn, rep byte) error {
+	_, err := c.Write([]byte{0, rep, 0, 0, 0, 0, 0, 0})
+	return err
 }
 
 var errAddressType = errors.New("socks: address type not supported")
@@ -278,3 +390,13 @@ type conn struct {
 func (c *conn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
 func (c *conn) Reply(err error) error { return writeReply(c.TCPConn, replyCode(err), netip.AddrPort{}) }
+
+// conn4 is a SOCKS4 CONNECT stream. SOCKS4 has a single failure code.
+type conn4 struct{ conn }
+
+func (c *conn4) Reply(err error) error {
+	if err != nil {
+		return writeReply4(c.TCPConn, rep4Rejected)
+	}
+	return writeReply4(c.TCPConn, rep4Granted)
+}
