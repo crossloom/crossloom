@@ -1,11 +1,10 @@
-// Package http implements an HTTP/1.1 tunnel proxy: CONNECT requests in
-// authority-form (RFC 9110 section 9.3.6). Every other method is answered
-// with 501 Not Implemented, because forwarding requests correctly needs a
-// full HTTP proxy, which this is not; clients should use CONNECT for plain
-// HTTP as well (curl --proxytunnel).
+// Package http implements an HTTP/1.1 proxy (RFC 9110, RFC 9112):
+// CONNECT tunnels and forwarding of requests in absolute-form, including
+// protocol upgrades such as WebSocket. Every upstream connection, tunnel
+// or forwarded, goes through the core as a TCP connection.
 //
-// Closing the inbound stops accepting; connections already handed to the
-// core continue.
+// Closing the inbound closes the listener and forwarded connections;
+// tunnels already handed to the core continue.
 package http
 
 import (
@@ -15,9 +14,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,15 +30,42 @@ func init() { crossloom.RegisterInbound("http", New) }
 
 type settings struct {
 	Listen string `json:"listen"`
-	// HandshakeTimeout bounds reading the request. Zero waits forever.
+	// HandshakeTimeout bounds reading request headers. Zero waits forever.
 	HandshakeTimeout crossloom.Duration `json:"handshake_timeout"`
+	// Auth requires Basic credentials in Proxy-Authorization and uses the
+	// password as the user key.
+	Auth bool `json:"auth"`
 }
 
 type inbound struct {
 	settings
-	ln net.Listener
-	wg sync.WaitGroup
+	ctx   context.Context
+	h     crossloom.Handler
+	srv   *http.Server
+	proxy *httputil.ReverseProxy
+	conns sync.Map // net.Conn -> *client
+	wg    sync.WaitGroup
 }
+
+// client is one accepted connection with its own pool of upstream
+// connections, so requests of different clients never share one.
+type client struct {
+	src netip.AddrPort
+	tr  *http.Transport
+}
+
+type (
+	clientKey  struct{}
+	requestKey struct{}
+)
+
+// request carries what a dial needs from the request that caused it.
+type request struct {
+	src netip.AddrPort
+	key string
+}
+
+var discard = log.New(io.Discard, "", 0)
 
 func New(raw json.RawMessage) (crossloom.Inbound, error) {
 	in := &inbound{}
@@ -54,84 +83,204 @@ func (in *inbound) Start(ctx context.Context, h crossloom.Handler) error {
 	if err != nil {
 		return err
 	}
-	in.ln = ln
-	in.wg.Go(func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				if errors.Is(err, net.ErrClosed) {
-					return
-				}
-				time.Sleep(50 * time.Millisecond)
-				continue
+	in.ctx, in.h = ctx, h
+	in.proxy = &httputil.ReverseProxy{
+		// RFC 9110 7.6.3: a proxy adds itself to Via in both directions.
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.Out.Header.Add("Via", "1.1 crossloom")
+		},
+		Transport: roundTripper{},
+		ModifyResponse: func(r *http.Response) error {
+			r.Header.Add("Via", "1.1 crossloom")
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			writeStatus(w, statusOf(err))
+		},
+		ErrorLog: discard,
+	}
+	in.srv = &http.Server{
+		Handler:           in,
+		ReadHeaderTimeout: time.Duration(in.HandshakeTimeout),
+		ErrorLog:          discard,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			ap := c.RemoteAddr().(*net.TCPAddr).AddrPort()
+			cl := &client{
+				src: netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port()),
+				tr:  &http.Transport{DialContext: in.dial, DisableCompression: true},
 			}
-			go in.serve(ctx, c.(*net.TCPConn), h)
-		}
-	})
+			in.conns.Store(c, cl)
+			return context.WithValue(ctx, clientKey{}, cl)
+		},
+		ConnState: func(c net.Conn, s http.ConnState) {
+			if s == http.StateClosed || s == http.StateHijacked {
+				if v, ok := in.conns.LoadAndDelete(c); ok {
+					v.(*client).tr.CloseIdleConnections()
+				}
+			}
+		},
+	}
+	in.wg.Go(func() { _ = in.srv.Serve(ln) })
 	return nil
 }
 
 func (in *inbound) Close() error {
-	if in.ln == nil {
+	if in.srv == nil {
 		return nil
 	}
-	err := in.ln.Close()
+	err := in.srv.Close()
 	in.wg.Wait()
+	in.conns.Range(func(_, v any) bool {
+		v.(*client).tr.CloseIdleConnections()
+		return true
+	})
 	return err
 }
 
-func status(w io.Writer, code int) error {
-	_, err := fmt.Fprintf(w, "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", code, http.StatusText(code))
-	return err
-}
+// roundTripper sends each request through the pool of the client
+// connection it came on.
+type roundTripper struct{}
 
-func (in *inbound) serve(ctx context.Context, c *net.TCPConn, h crossloom.Handler) {
-	if in.HandshakeTimeout > 0 {
-		_ = c.SetDeadline(time.Now().Add(time.Duration(in.HandshakeTimeout)))
+func (roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	c, ok := r.Context().Value(clientKey{}).(*client)
+	if !ok {
+		return nil, errors.New("http: request without a client connection")
 	}
-	r := bufio.NewReader(c)
-	req, err := http.ReadRequest(r)
+	return c.tr.RoundTrip(r)
+}
+
+func (in *inbound) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var key string
+	if in.Auth {
+		var ok bool
+		if key, ok = credentials(r); !ok {
+			writeStatus(w, http.StatusProxyAuthRequired)
+			return
+		}
+	}
+	if r.Method == http.MethodConnect {
+		in.connect(w, r, key)
+		return
+	}
+	// A request to a proxy carries its target in absolute-form.
+	if !r.URL.IsAbs() || r.URL.Scheme != "http" || r.URL.Host == "" {
+		writeStatus(w, http.StatusBadRequest)
+		return
+	}
+	c := r.Context().Value(clientKey{}).(*client)
+	ctx := context.WithValue(r.Context(), requestKey{}, request{src: c.src, key: key})
+	in.proxy.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// credentials reads Basic credentials from Proxy-Authorization and
+// returns the password.
+func credentials(r *http.Request) (string, bool) {
+	scheme, value, ok := strings.Cut(r.Header.Get("Proxy-Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Basic") {
+		return "", false
+	}
+	probe := http.Request{Header: http.Header{"Authorization": {"Basic " + strings.TrimSpace(value)}}}
+	_, pass, ok := probe.BasicAuth()
+	return pass, ok && pass != ""
+}
+
+// dial opens an upstream connection through the core. It returns once the
+// core has connected the outbound or failed.
+func (in *inbound) dial(ctx context.Context, _, addr string) (net.Conn, error) {
+	dest, err := crossloom.ParseAddr(addr)
 	if err != nil {
-		_ = status(c, http.StatusBadRequest)
-		c.Close()
+		return nil, err
+	}
+	req, _ := ctx.Value(requestKey{}).(request)
+	near, far := net.Pipe()
+	result := make(chan error, 1)
+	m := &crossloom.Metadata{Source: req.src, Dest: dest, Key: req.key}
+	// The connection outlives the request that opened it, so it runs
+	// under the inbound's context.
+	go in.h.HandleTCP(in.ctx, &pipeConn{Conn: far, result: result}, m)
+	select {
+	case err := <-result:
+		if err != nil {
+			near.Close()
+			return nil, err
+		}
+		return near, nil
+	case <-ctx.Done():
+		near.Close()
+		return nil, ctx.Err()
+	}
+}
+
+type pipeConn struct {
+	net.Conn
+	result chan error
+	once   sync.Once
+}
+
+func (c *pipeConn) Reply(err error) error {
+	c.once.Do(func() { c.result <- err })
+	return nil
+}
+
+func (in *inbound) connect(w http.ResponseWriter, r *http.Request, key string) {
+	// RFC 9110 9.3.6: the target is authority-form and the request has
+	// no content.
+	dest, err := crossloom.ParseAddr(r.Host)
+	if err != nil || r.ContentLength > 0 || len(r.TransferEncoding) != 0 {
+		writeStatus(w, http.StatusBadRequest)
 		return
 	}
-	if req.Method != http.MethodConnect {
-		_ = status(c, http.StatusNotImplemented)
-		c.Close()
-		return
-	}
-	// RFC 9110: the target is authority-form, host and port, and a
-	// CONNECT request has no content.
-	dest, err := crossloom.ParseAddr(req.RequestURI)
-	if err != nil || req.ContentLength > 0 || len(req.TransferEncoding) != 0 {
-		_ = status(c, http.StatusBadRequest)
-		c.Close()
+	c, rw, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		writeStatus(w, http.StatusInternalServerError)
 		return
 	}
 	_ = c.SetDeadline(time.Time{})
-	src := c.RemoteAddr().(*net.TCPAddr).AddrPort()
-	m := &crossloom.Metadata{Source: netip.AddrPortFrom(src.Addr().Unmap(), src.Port()), Dest: dest}
-	h.HandleTCP(ctx, &conn{TCPConn: c, r: r}, m)
+	ap := c.RemoteAddr().(*net.TCPAddr).AddrPort()
+	m := &crossloom.Metadata{Source: netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port()), Dest: dest, Key: key}
+	in.h.HandleTCP(in.ctx, &tunnel{TCPConn: c.(*net.TCPConn), r: rw.Reader}, m)
 }
 
-type conn struct {
+// tunnel is a hijacked CONNECT connection. Bytes the client sent after
+// the request may already sit in r.
+type tunnel struct {
 	*net.TCPConn
 	r *bufio.Reader
 }
 
-func (c *conn) Read(p []byte) (int, error) { return c.r.Read(p) }
+func (c *tunnel) Read(p []byte) (int, error) { return c.r.Read(p) }
 
-func (c *conn) Reply(err error) error {
-	var ne net.Error
-	switch {
-	case err == nil:
+func (c *tunnel) Reply(err error) error {
+	if err == nil {
 		_, err := io.WriteString(c.TCPConn, "HTTP/1.1 200 Connection Established\r\n\r\n")
 		return err
-	case errors.Is(err, crossloom.ErrUnauthorized), errors.Is(err, crossloom.ErrNoRoute), errors.Is(err, crossloom.ErrRejected):
-		return status(c.TCPConn, http.StatusForbidden)
-	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
-		return status(c.TCPConn, http.StatusGatewayTimeout)
 	}
-	return status(c.TCPConn, http.StatusBadGateway)
+	code := statusOf(err)
+	extra := ""
+	if code == http.StatusProxyAuthRequired {
+		extra = "Proxy-Authenticate: Basic realm=\"crossloom\"\r\n"
+	}
+	_, werr := fmt.Fprintf(c.TCPConn, "HTTP/1.1 %d %s\r\n%sConnection: close\r\nContent-Length: 0\r\n\r\n", code, http.StatusText(code), extra)
+	return werr
+}
+
+func statusOf(err error) int {
+	var ne net.Error
+	switch {
+	case errors.Is(err, crossloom.ErrUnauthorized):
+		return http.StatusProxyAuthRequired
+	case errors.Is(err, crossloom.ErrNoRoute), errors.Is(err, crossloom.ErrRejected):
+		return http.StatusForbidden
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
+		return http.StatusGatewayTimeout
+	}
+	return http.StatusBadGateway
+}
+
+func writeStatus(w http.ResponseWriter, code int) {
+	if code == http.StatusProxyAuthRequired {
+		w.Header().Set("Proxy-Authenticate", `Basic realm="crossloom"`)
+	}
+	w.Header().Set("Content-Length", "0")
+	w.WriteHeader(code)
 }
