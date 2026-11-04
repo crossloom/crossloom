@@ -15,14 +15,32 @@ import (
 
 func init() { crossloom.RegisterOutbound("direct", New) }
 
-type outbound struct{ d net.Dialer }
+type settings struct {
+	// Interface binds sockets to a network interface, so traffic leaves
+	// through it whatever the routing table says (SO_BINDTODEVICE on
+	// Linux, IP_BOUND_IF on macOS, IP_UNICAST_IF on Windows).
+	Interface string `json:"interface"`
+	// Mark sets SO_MARK on sockets, for policy routing (Linux only).
+	Mark uint32 `json:"mark"`
+}
+
+type outbound struct {
+	d  net.Dialer
+	lc net.ListenConfig
+}
 
 func New(raw json.RawMessage) (crossloom.Outbound, error) {
-	var s struct{}
+	var s settings
 	if err := crossloom.DecodeSettings(raw, &s); err != nil {
 		return nil, err
 	}
-	return &outbound{}, nil
+	control, err := socketControl(s)
+	if err != nil {
+		return nil, err
+	}
+	o := &outbound{}
+	o.d.Control, o.lc.Control = control, control
+	return o, nil
 }
 
 func (o *outbound) Close() error { return nil }
@@ -35,8 +53,7 @@ func (o *outbound) DialTCP(ctx context.Context, m *crossloom.Metadata) (net.Conn
 // destinations are resolved once per association; replies from an
 // address a domain resolved to are reported with that domain.
 func (o *outbound) ListenUDP(ctx context.Context, m *crossloom.Metadata) (crossloom.PacketConn, error) {
-	var lc net.ListenConfig
-	pc, err := lc.ListenPacket(ctx, "udp", ":0")
+	pc, err := o.lc.ListenPacket(ctx, "udp", ":0")
 	if err != nil {
 		return nil, err
 	}
