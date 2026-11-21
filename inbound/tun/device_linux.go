@@ -6,11 +6,18 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const canCreate = true
+const (
+	canCreate = true
+	canOpenFD = true
+)
 
-// attaches to the named device, creating it if needed. it is left down and
-// without addresses
-func create(name string) (device, error) {
+// attaches to the named device, creating it if needed
+func create(name string, _ uint32) (device, string, error) {
+	dev, err := attach(name)
+	return dev, name, err
+}
+
+func attach(name string) (device, error) {
 	fd, err := unix.Open("/dev/net/tun", unix.O_RDWR|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err

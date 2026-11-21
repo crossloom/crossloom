@@ -4,14 +4,54 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 
 	"golang.org/x/sys/unix"
 )
 
-const canCreate = false
+const (
+	canCreate = true
+	canOpenFD = true
+)
 
-func create(string) (device, error) { return nil, errors.ErrUnsupported }
+// name is "utun" for the next free unit or "utunN" for unit N
+func create(name string, _ uint32) (device, string, error) {
+	unit := uint32(0)
+	if name != "utun" {
+		n, err := strconv.ParseUint(strings.TrimPrefix(name, "utun"), 10, 31)
+		if err != nil || !strings.HasPrefix(name, "utun") {
+			return nil, "", errors.New(`name must be "utun" or "utunN" on macOS`)
+		}
+		unit = uint32(n) + 1
+	}
+	fd, err := unix.Socket(unix.AF_SYSTEM, unix.SOCK_DGRAM, 2 /* SYSPROTO_CONTROL */)
+	if err != nil {
+		return nil, "", err
+	}
+	info := &unix.CtlInfo{}
+	copy(info.Name[:], "com.apple.net.utun_control")
+	if err := unix.IoctlCtlInfo(fd, info); err != nil {
+		unix.Close(fd)
+		return nil, "", err
+	}
+	if err := unix.Connect(fd, &unix.SockaddrCtl{ID: info.Id, Unit: unit}); err != nil {
+		unix.Close(fd)
+		return nil, "", err
+	}
+	ifname, err := unix.GetsockoptString(fd, 2 /* SYSPROTO_CONTROL */, 2 /* UTUN_OPT_IFNAME */)
+	if err != nil {
+		unix.Close(fd)
+		return nil, "", err
+	}
+	dev, err := openFD(fd)
+	if err != nil {
+		unix.Close(fd)
+		return nil, "", err
+	}
+	return dev, ifname, nil
+}
 
 // utun prefixes every packet with a 4-byte address family
 func openFD(fd int) (device, error) {
