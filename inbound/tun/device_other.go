@@ -1,13 +1,14 @@
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package tun
 
 import "errors"
 
-const canCreate = false
+const (
+	canCreate = false
+	canOpenFD = false
+)
 
-func create(string) (device, error) { return nil, errors.ErrUnsupported }
+func create(string, uint32) (device, string, error) { return nil, "", errors.ErrUnsupported }
 
-func openFD(int) (device, error) {
-	return nil, errors.New("not supported on this system")
-}
+func openFD(int) (device, error) { return nil, errors.ErrUnsupported }

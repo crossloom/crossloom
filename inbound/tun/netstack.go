@@ -38,11 +38,15 @@ type engine struct {
 	ep         *channel.Endpoint
 	st         *stack.Stack
 	udpTimeout time.Duration
+	fake       *pool
+	fakeIP     *fakeIPSettings
+	sniff      time.Duration // 0 when off
 	cancel     context.CancelFunc
 	workers    sync.WaitGroup
 }
 
-func start(ctx context.Context, dev device, h crossloom.Handler, mtu uint32, udpTimeout time.Duration) (*engine, error) {
+func start(ctx context.Context, dev device, h crossloom.Handler, s settings) (*engine, error) {
+	mtu := s.MTU
 	st := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
@@ -70,7 +74,13 @@ func start(ctx context.Context, dev device, h crossloom.Handler, mtu uint32, udp
 	st.SetTransportProtocolOption(tcp.ProtocolNumber, &sack)
 
 	ctx, cancel := context.WithCancel(ctx)
-	e := &engine{dev: dev, ep: ep, st: st, udpTimeout: udpTimeout, cancel: cancel}
+	e := &engine{dev: dev, ep: ep, st: st, udpTimeout: durationOf(*s.UDPTimeout), cancel: cancel}
+	if f := s.FakeIP; f != nil {
+		e.fake, e.fakeIP = newPool(f.IPv4, f.IPv6), f
+	}
+	if s.Sniff != nil {
+		e.sniff = durationOf(s.Sniff.Timeout)
+	}
 
 	// The handshake of a forwarded connection is finished only after the
 	// outbound has connected, so a refused destination gets a RST. The
@@ -147,8 +157,53 @@ func endpoints(id stack.TransportEndpointID) (netip.AddrPort, crossloom.Addr) {
 
 func (e *engine) handleTCP(ctx context.Context, r *tcp.ForwarderRequest, h crossloom.Handler) {
 	src, dst := endpoints(r.ID())
+	m := &crossloom.Metadata{Source: src, Dest: dst}
+	if e.fake != nil {
+		if dst.IP == e.fakeIP.DNS.Addr() {
+			// DNS over TCP is not answered from the pool; refuse so the
+			// client keeps to UDP.
+			r.Complete(true)
+			return
+		}
+		if e.fake.contains(dst.IP) {
+			domain, release, ok := e.fake.resolve(dst.IP)
+			if !ok {
+				// The mapping is gone (restart or reuse); the real
+				// destination is unknown.
+				r.Complete(true)
+				return
+			}
+			defer release()
+			m.Dest = crossloom.Addr{Domain: domain, Port: dst.Port}
+		}
+	}
 	c := &tcpConn{req: r}
-	h.HandleTCP(ctx, c, &crossloom.Metadata{Source: src, Dest: dst})
+	if e.sniff > 0 && m.Dest.Domain == "" {
+		// Sniffing needs the client's first bytes, so the handshake
+		// completes before the outbound connects; a refused destination
+		// then sees its connection closed instead of reset.
+		if err := c.Reply(nil); err != nil {
+			return
+		}
+		conn, domain := sniff(c.TCPConn, e.sniff)
+		if domain != "" {
+			m.Dest = crossloom.Addr{Domain: domain, Port: dst.Port}
+		}
+		h.HandleTCP(ctx, &sniffedConn{replayConn: conn.(*replayConn)}, m)
+		return
+	}
+	h.HandleTCP(ctx, c, m)
+}
+
+// sniffedConn is an established connection; the core's reply only
+// matters as a failure, which closes it.
+type sniffedConn struct{ *replayConn }
+
+func (c *sniffedConn) Reply(err error) error {
+	if err != nil {
+		return c.Close()
+	}
+	return nil
 }
 
 // tcpConn completes the handshake when the core replies. The core does
@@ -198,10 +253,91 @@ func (e *engine) handleUDP(ctx context.Context, r *udp.ForwarderRequest, h cross
 	}
 	src, dst := endpoints(r.ID())
 	c := &udpConn{conn: gonet.NewUDPConn(&wq, ep), dest: dst, timeout: e.udpTimeout}
+	m := &crossloom.Metadata{Source: src, Dest: dst}
 	e.workers.Go(func() {
-		h.HandleUDP(ctx, c, &crossloom.Metadata{Source: src, Dest: dst})
+		if e.fake != nil {
+			if netip.AddrPortFrom(dst.IP, dst.Port) == e.fakeIP.DNS {
+				e.serveDNS(ctx, c, m, h)
+				return
+			}
+			if e.fake.contains(dst.IP) {
+				domain, release, ok := e.fake.resolve(dst.IP)
+				if !ok {
+					c.Close()
+					return
+				}
+				defer release()
+				c.dest = crossloom.Addr{Domain: domain, Port: dst.Port}
+				m.Dest = c.dest
+			}
+		}
+		h.HandleUDP(ctx, c, m)
 	})
 	return true
+}
+
+// serveDNS answers A and AAAA queries from the pool. Other queries go to
+// the upstream through the core, or are answered NOTIMP without one.
+func (e *engine) serveDNS(ctx context.Context, c *udpConn, m *crossloom.Metadata, h crossloom.Handler) {
+	d := &dnsConn{udpConn: c, e: e, upstream: e.fakeIP.Upstream.IsValid()}
+	if d.upstream {
+		c.dest = e.fakeIP.Upstream
+		m.Dest = e.fakeIP.Upstream
+		h.HandleUDP(ctx, d, m)
+		return
+	}
+	defer c.Close()
+	buf := make([]byte, 1<<16)
+	for {
+		if _, _, err := d.ReadPacket(buf); err != nil {
+			return
+		}
+	}
+}
+
+// dnsConn answers what it can itself and passes the rest on.
+type dnsConn struct {
+	*udpConn
+	e        *engine
+	upstream bool
+}
+
+func (d *dnsConn) ReadPacket(p []byte) (int, crossloom.Addr, error) {
+	for {
+		n, dest, err := d.udpConn.ReadPacket(p)
+		if err != nil {
+			return 0, crossloom.Addr{}, err
+		}
+		query := p[:n]
+		q, ok := parseQuery(query)
+		if !ok {
+			continue
+		}
+		ttl := uint32(durationOf(d.e.fakeIP.TTL).Seconds())
+		var resp []byte
+		switch {
+		case q.qtype == typeA || q.qtype == typeAAAA:
+			name := hostName(q.name)
+			v4, v6, ok := d.e.fake.lookup(name)
+			switch {
+			case name == "" || !ok:
+				resp = answer(query, q, rcodeServFail, 0)
+			case q.qtype == typeA && v4.IsValid():
+				resp = answer(query, q, 0, ttl, v4)
+			case q.qtype == typeAAAA && v6.IsValid():
+				resp = answer(query, q, 0, ttl, v6)
+			default:
+				resp = answer(query, q, 0, ttl) // no address of this family
+			}
+		case d.upstream:
+			return n, dest, nil
+		default:
+			resp = answer(query, q, rcodeNotImp, 0)
+		}
+		if _, err := d.conn.Write(resp); err != nil {
+			return 0, crossloom.Addr{}, err
+		}
+	}
 }
 
 // udpConn is one flow: a fixed source and destination.
