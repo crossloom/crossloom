@@ -66,7 +66,10 @@ func Handler(c *core.Core, token string) http.Handler {
 	mux.HandleFunc("GET /v1/state", h.state)
 	mux.HandleFunc("GET /v1/modules", h.modules)
 	mux.HandleFunc("GET /v1/users", h.users)
+	mux.HandleFunc("PUT /v1/state", h.putState)
+	mux.HandleFunc("GET /v1/users/{name}", h.user)
 	mux.HandleFunc("PUT /v1/users/{name}", h.putUser)
+	mux.HandleFunc("PUT /v1/users/{name}/used", h.setUsed)
 	mux.HandleFunc("DELETE /v1/users/{name}", h.deleteUser)
 	mux.HandleFunc("GET /v1/inbounds", h.inbounds)
 	mux.HandleFunc("PUT /v1/inbounds/{tag}", h.putInbound)
@@ -150,15 +153,52 @@ func (h handlers) users(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, h.c.Users())
 }
 
+func (h handlers) putState(w http.ResponseWriter, r *http.Request) {
+	var s core.State
+	if err := decode(r, &s); err != nil {
+		done(w, err)
+		return
+	}
+	done(w, h.c.Reconcile(s))
+}
+
+func (h handlers) user(w http.ResponseWriter, r *http.Request) {
+	u, err := h.c.User(r.PathValue("name"))
+	if err != nil {
+		done(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+// the name comes from the path
 func (h handlers) putUser(w http.ResponseWriter, r *http.Request) {
+	var u core.User
+	if err := decode(r, &u); err != nil {
+		done(w, err)
+		return
+	}
+	if u.Name != "" {
+		writeError(w, http.StatusBadRequest, errors.New("name comes from the path"))
+		return
+	}
+	u.Name = r.PathValue("name")
+	done(w, h.c.PutUser(u))
+}
+
+func (h handlers) setUsed(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Key string `json:"key"`
+		Used *uint64 `json:"used"`
 	}
 	if err := decode(r, &body); err != nil {
 		done(w, err)
 		return
 	}
-	done(w, h.c.PutUser(core.User{Name: r.PathValue("name"), Key: body.Key}))
+	if body.Used == nil {
+		writeError(w, http.StatusBadRequest, errors.New("used is required"))
+		return
+	}
+	done(w, h.c.SetUsed(r.PathValue("name"), *body.Used))
 }
 
 func (h handlers) deleteUser(w http.ResponseWriter, r *http.Request) {

@@ -92,7 +92,7 @@ func serve(path string) error {
 		slog.Info("api listening", "address", srv.Addr().String())
 	}
 	slog.Info("running", "inbounds", len(f.Inbounds), "outbounds", len(f.Outbounds), "routes", len(f.Routes))
-	<-ctx.Done()
+	reload(ctx, path, c)
 	slog.Info("stopping")
 	return c.Close()
 }
