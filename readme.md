@@ -12,7 +12,7 @@ modern modular proxy protocol with explicit, easy configuration, a flexible api 
 
 ## road
 
-- [ ] base
+- [x] base
 - [ ] own virtual stack instead of gvisor
 - [ ] optimize further
 - [ ] write transports
