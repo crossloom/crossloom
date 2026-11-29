@@ -92,37 +92,97 @@ inbounds
               transport: {type, settings}     listener spec
               request_timeout: duration       optional, 0 waits forever
 
-       socks  socks5 (rfc 1928), no authentication. connect and udp
-              associate; bind is answered with "command not supported".
-              socks4 and username/password auth are not implemented.
+       socks  socks5 (rfc 1928) with connect and udp associate, and socks4
+              and socks4a with connect, on one port. bind is refused.
               listen: host:port
               handshake_timeout: duration     optional, 0 waits forever
+              auth: bool                      optional; require credentials
+                                              and use them as the user key:
+                                              the password in socks5
+                                              (rfc 1929), the user id in
+                                              socks4
 
-       http   http connect proxy. other methods get 501; plain http
-              proxying is not implemented.
+       http   http/1.1 proxy (rfc 9110, rfc 9112): connect tunnels and
+              forwarding of absolute-form requests, protocol upgrades
+              (websocket) included. hop-by-hop headers are removed and
+              "via: 1.1 crossloom" is added both ways. each client
+              connection keeps its own upstream connections; each upstream
+              connection is a tcp connection in the core.
               listen: host:port
-              handshake_timeout: duration     optional, 0 waits forever
+              handshake_timeout: duration     optional, bounds reading
+                                              request headers
+              auth: bool                      optional; require basic
+                                              proxy-authorization and use the
+                                              password as the user key
 
        tun    build tag with_tun. terminates ip packets from a tun device
-              in gvisor netstack. tcp and udp over ipv4 and ipv6. the tcp
+              in gvisor netstack: tcp and udp over ipv4 and ipv6. each udp
+              5-tuple is a separate connection. without sniff, the tcp
               handshake with the local app completes only after the
               outbound connects, so a refused destination gets a rst.
-              each udp 5-tuple is a separate connection.
-              name: tun0              linux: create or attach to a device
-              fd: 3                   linux, android, macos: use an open
-                                      descriptor (macos expects utun)
+              name: tun0              create or attach to a device. linux:
+                                      any name; macos: utun or utunN;
+                                      windows: adapter name (wintun.dll
+                                      next to the binary)
+              fd: 3                   linux, android, macos: an open
+                                      device (macos: a utun socket)
               mtu: 1500               required
               udp_timeout: duration   required; idle time before a udp
                                       flow closes, 0 keeps it until the
                                       inbound closes
-              exactly one of name and fd. the module does not assign
-              addresses, bring the device up or install routes; do that
-              yourself and keep the server's address off the tunnel.
-              windows is not supported.
+              exactly one of name and fd.
+
+              fake_ip                 answer dns with addresses from a
+                                      pool and map them back to domains,
+                                      so connections reach the core with
+                                      the domain the app asked for
+                dns: 198.18.0.2:53    address answering queries (udp); point
+                                      the system resolver at it
+                ipv4: 198.19.0.0/16   pools; at least one. a domain has
+                ipv6: fc00::/18       the same offset in both
+                ttl: 60s              ttl in answers
+                upstream: host:port   optional; queries other than a and
+                                      aaaa go here through the core.
+                                      without it they get notimp
+              when a pool is full, the least recently used domain with no
+              open connection gives its address up. mappings live in memory;
+              after a restart, connections to old fake addresses are reset.
+              dns over tcp to the dns address is refused.
+
+              sniff                   take the domain from a tls
+                                      clienthello (server_name) or an
+                                      http/1 host header
+                timeout: 300ms        wait for the client's first bytes;
+                                      protocols where the server speaks
+                                      first wait this long
+              sniffing completes the handshake before the outbound connects,
+              so a refused destination sees its connection closed instead of
+              reset. addresses from fake_ip are not sniffed.
+
+              system                  configure the system (needs name)
+                address: [prefix]     addresses of the device
+                routes: [prefix]      destinations sent into the device
+                exclude: [prefix]     destinations kept on their previous
+                                      route, typically the server
+                table: n              linux: routes go into this table,
+                priority: n           looked up by a rule at this priority;
+                                      exclude rules use priority-1
+                exclude_mark: n       linux: sockets with this mark skip
+                                      the device (rule at priority-2); set
+                                      the same mark on direct
+              linux uses ip(8), macos ifconfig(8) and route(8), windows
+              netsh. on macos and windows a route equal to an existing one
+              fails: use 0.0.0.0/1 and 128.0.0.0/1 instead of 0.0.0.0/0.
+              everything is undone when the inbound closes.
 
 outbounds
        direct dial the destination from this host. domains are resolved by
               the system resolver. no filtering of any kind.
+              interface: name         optional; bind sockets to an interface
+                                      (so_bindtodevice, ip_bound_if,
+                                      ip_unicast_if)
+              mark: n                 optional, linux; so_mark for policy
+                                      routing
 
        block  refuse everything with "rejected".
 
@@ -158,10 +218,26 @@ routing
        a udp connection may use several outbounds.
 
 users
-       users map a key to a name. a crossloom inbound looks the key up,
-       rejects unknown keys and puts the name on the connection for routes,
+       users map a key to a name. inbounds that carry a key (crossloom, and
+       socks and http with auth) have it looked up; unknown keys are
+       rejected and the name goes on the connection for routes,
        statistics and events. the key itself never leaves the core.
-       connections from other inbounds have no user.
+
+       every limit is off when absent or 0:
+       up_rate: n              bytes per second toward the destination,
+       down_rate: n            and back; shared by all the user's
+                               connections. the bucket holds one second
+       quota: n                bytes in both directions; when used passes
+                               it, the user's connections end and new ones
+                               are refused
+       expires: time           rfc 3339; the user's connections end then
+                               and new ones are refused
+       max_connections: n      simultaneous connections
+
+       used counts every byte of the user's connections. it survives
+       changes to the user but not a restart: restore it through the api.
+       limit failures are reported as "rejected: quota exceeded",
+       "rejected: user expired" and "rejected: too many connections".
 
 api
        json over http, enabled by the api section of the file.
@@ -173,9 +249,13 @@ api
        tls proxy in front of it.
 
        get    /v1/state                 users, inbounds, outbounds, routes
+       put    /v1/state                 change the running state into this
+                                        one, touching only what differs
        get    /v1/modules               types built into the binary
-       get    /v1/users
-       put    /v1/users/{name}          {"key": "..."}
+       get    /v1/users                 users with used and connections
+       get    /v1/users/{name}
+       put    /v1/users/{name}          user without the name
+       put    /v1/users/{name}/used     {"used": n}
        delete /v1/users/{name}
        get    /v1/inbounds
        put    /v1/inbounds/{tag}        {"type": "...", "settings": {...}}
@@ -200,8 +280,11 @@ api
 
        replacing an inbound closes the old one before starting the new
        one. replacing an outbound or a user leaves open connections alone;
-       close them through /v1/connections if needed. an events subscriber
-       that falls 1024 events behind is disconnected.
+       new user limits apply to them at once. events wait in memory for a
+       slow subscriber however far behind it falls.
+
+       put /v1/state checks the whole state first; a failure after that
+       stops at the failing step and leaves earlier steps applied.
 
 configuration
        yaml with the same shapes as the api. unknown fields are errors.
@@ -245,9 +328,48 @@ configuration
               routes:
                 - outbound: proxy
 
+       tun client on linux, server at 203.0.113.10:
+              inbounds:
+                - tag: tun
+                  type: tun
+                  settings:
+                    name: tun0
+                    mtu: 1500
+                    udp_timeout: 60s
+                    fake_ip:
+                      dns: 198.18.0.2:53
+                      ipv4: 198.19.0.0/16
+                      ttl: 60s
+                      upstream: 1.1.1.1:53
+                    sniff: {timeout: 300ms}
+                    system:
+                      address: [198.18.0.1/16]
+                      routes: [0.0.0.0/0]
+                      exclude: [203.0.113.10/32]
+                      table: 2022
+                      priority: 9000
+                      exclude_mark: 2022
+              outbounds:
+                - tag: proxy
+                  type: crossloom
+                  settings:
+                    transport:
+                      type: mock
+                      settings: {address: "203.0.113.10:7000"}
+                    key: <alice's key>
+                - {tag: direct, type: direct, settings: {mark: 2022}}
+              routes:
+                - {domain_suffix: [lan], outbound: direct}
+                - outbound: proxy
+              then point /etc/resolv.conf at 198.18.0.2.
+
 signals
        sigint, sigterm
               close inbounds, end open connections and exit.
+
+       sighup (unix)
+              read the file again and apply it like put /v1/state. the api
+              section is read only at start.
 
 build
        requires go 1.27+.

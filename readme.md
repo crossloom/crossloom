@@ -11,9 +11,12 @@
 - one ordered route list for every connection, first match wins, no match rejects
 - stateless per-stream protocol: key, command and address, then raw tcp or framed udp
 - transports are plug-ins that only have to deliver a reliable byte stream
-- socks5 and http connect inbounds, tun via gvisor netstack behind a build tag
+- socks4, socks4a and socks5 inbound, http proxy with connect, forwarding and upgrades
+- tun via gvisor netstack behind a build tag, with fake-ip dns, sniffing and route setup
+- per-user rate limits, traffic quotas, expiry and connection caps, all off unless set
 - json api for users, inbounds, outbounds, routes, connections, stats and live events
-- no built-in limits or filters: timeouts and blocks exist only if configured
+- reload on sighup or through the api, touching only what changed
+- no built-in limits or filters: timeouts, caps and blocks exist only if configured
 
 ## install
 
