@@ -1,0 +1,12 @@
+/crossloom
+/crossloom-build
+/bin/
+/dist/
+/coverage.out
+*.test
+*.key
+*.token
+*.db
+/privkey.pem
+/config.yaml
+/config.local.yaml

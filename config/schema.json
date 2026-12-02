@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Crossloom configuration v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "auth"],
+  "oneOf": [
+    {
+      "required": ["inbounds", "server", "transports"],
+      "propertyNames": {"not": {"enum": ["listeners", "egress", "state"]}},
+      "properties": {
+        "auth": {"propertyNames": {"const": "private_key_file"}}
+      }
+    },
+    {
+      "required": ["listeners"],
+      "propertyNames": {"not": {"enum": ["inbounds", "server", "transports"]}},
+      "properties": {
+        "auth": {"required": ["crypto_profile"]}
+      }
+    }
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "inbounds": {
+      "type": "array", "minItems": 1,
+      "items": {"$ref": "#/$defs/inbound"}
+    },
+    "transports": {
+      "type": "array", "minItems": 1,
+      "items": {"$ref": "#/$defs/clientTransport"}
+    },
+    "listeners": {
+      "type": "array", "minItems": 1,
+      "items": {"$ref": "#/$defs/listener"}
+    },
+    "server": {
+      "type": "object", "additionalProperties": false,
+      "required": ["public_key", "crypto_profile", "transports"],
+      "properties": {
+        "public_key": {"$ref": "#/$defs/text"},
+        "crypto_profile": {"$ref": "#/$defs/profile"},
+        "transports": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/text"}
+        },
+        "strategy": {"enum": ["failover", "race", "round_robin"], "default": "failover"},
+        "pool": {
+          "type": "object", "additionalProperties": false,
+          "properties": {"size": {"type": "integer", "minimum": 1, "maximum": 8, "default": 2}}
+        }
+      }
+    },
+    "auth": {
+      "type": "object", "additionalProperties": false,
+      "required": ["private_key_file"],
+      "properties": {
+        "private_key_file": {"$ref": "#/$defs/text"},
+        "next_private_key_file": {"$ref": "#/$defs/text"},
+        "crypto_profile": {"$ref": "#/$defs/profile"},
+        "hello_window": {"$ref": "#/$defs/text"}
+      }
+    },
+    "egress": {
+      "type": "object", "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {"enum": ["direct", "bind"]},
+        "allow_private": {"type": "boolean", "default": false}
+      }
+    },
+    "state": {
+      "type": "object", "additionalProperties": false, "required": ["path"],
+      "properties": {"path": {"$ref": "#/$defs/text"}}
+    },
+    "inspector": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "listen": {"$ref": "#/$defs/text"},
+        "token_file": {"$ref": "#/$defs/text"},
+        "adapters": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["type"],
+            "properties": {
+              "type": {"$ref": "#/$defs/text"},
+              "url": {"$ref": "#/$defs/text"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "profile": {"enum": ["hybrid", "classic-dev"]},
+    "module": {
+      "type": "object", "required": ["type"],
+      "properties": {
+        "type": {"$ref": "#/$defs/text"},
+        "settings": {"type": "object", "default": {}}
+      }
+    },
+    "inbound": {
+      "$ref": "#/$defs/module", "unevaluatedProperties": false, "required": ["tag"],
+      "properties": {"tag": {"$ref": "#/$defs/text"}, "listen": {"$ref": "#/$defs/text"}}
+    },
+    "clientTransport": {
+      "$ref": "#/$defs/module", "unevaluatedProperties": false, "required": ["name"],
+      "properties": {"name": {"$ref": "#/$defs/text"}, "address": {"$ref": "#/$defs/text"}}
+    },
+    "listener": {
+      "$ref": "#/$defs/module", "unevaluatedProperties": false, "required": ["name"],
+      "properties": {"name": {"$ref": "#/$defs/text"}, "listen": {"$ref": "#/$defs/text"}}
+    }
+  }
+}
