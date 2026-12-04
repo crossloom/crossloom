@@ -72,6 +72,13 @@ func start(ctx context.Context, dev device, h crossloom.Handler, s settings) (*e
 	})
 	sack := tcpip.TCPSACKEnabled(true)
 	st.SetTransportProtocolOption(tcp.ProtocolNumber, &sack)
+	// A closed connection must not linger in TIME-WAIT. The stack drops a
+	// new SYN for a lingering connection, because the forwarder is not a
+	// listener, and the system reuses a source port after a few thousand
+	// connections to one destination. The peer is the local system over
+	// the device, so there are no late segments to wait for.
+	wait := tcpip.TCPTimeWaitTimeoutOption(0)
+	st.SetTransportProtocolOption(tcp.ProtocolNumber, &wait)
 
 	ctx, cancel := context.WithCancel(ctx)
 	e := &engine{dev: dev, ep: ep, st: st, udpTimeout: durationOf(*s.UDPTimeout), cancel: cancel}
