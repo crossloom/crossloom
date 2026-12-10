@@ -144,6 +144,16 @@ type Replier interface {
 	Reply(err error) error
 }
 
+// a conn that passes bytes through unchanged once set up, so the core can
+// splice between the sockets behind it. a conn that transforms bytes must not
+// implement it
+type Unwrapper interface {
+	// nil while the wrapper still holds bytes of its own; only the reader
+	// calls it
+	UnwrapRead() net.Conn
+	UnwrapWrite() net.Conn
+}
+
 // ReadPacket returns the destination on the inbound side and the source on the
 // outbound side; WritePacket takes the reverse and must be safe for concurrent
 // use. Close unblocks ReadPacket

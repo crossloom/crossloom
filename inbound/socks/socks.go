@@ -378,6 +378,15 @@ type conn struct {
 
 func (c *conn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
+func (c *conn) UnwrapRead() net.Conn {
+	if c.r.Buffered() > 0 {
+		return nil
+	}
+	return c.TCPConn
+}
+
+func (c *conn) UnwrapWrite() net.Conn { return c.TCPConn }
+
 func (c *conn) Reply(err error) error { return writeReply(c.TCPConn, replyCode(err), netip.AddrPort{}) }
 
 // socks4 has a single failure code

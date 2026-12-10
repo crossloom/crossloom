@@ -108,14 +108,24 @@ type earlyConn struct {
 	*protocol.Conn
 	once sync.Once
 	err  error
+	read bool // status has been read; reader goroutine only
 }
 
 func (c *earlyConn) Read(p []byte) (int, error) {
 	c.once.Do(func() { c.err = protocol.ReadStatus(c.R) })
+	c.read = true
 	if c.err != nil {
 		return 0, c.err
 	}
 	return c.Conn.Read(p)
+}
+
+// hides the transport until the status is consumed
+func (c *earlyConn) UnwrapRead() net.Conn {
+	if !c.read || c.err != nil {
+		return nil
+	}
+	return c.Conn.UnwrapRead()
 }
 
 type earlyPacketConn struct {

@@ -105,22 +105,33 @@ func (h handler) HandleTCP(ctx context.Context, in net.Conn, m *crossloom.Metada
 
 var buffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
 
+// copies both ways until both end. the first error ends the connection and is
+// the one reported
 func relayTCP(ctx context.Context, in, out net.Conn, l *leg, mt meter) error {
 	stop := context.AfterFunc(ctx, func() { in.Close(); out.Close() })
 	defer stop()
-	errs := make(chan error, 2)
-	go func() { errs <- pipe(ctx, out, in, &l.up, mt, false) }()
-	go func() { errs <- pipe(ctx, in, out, &l.down, mt, true) }()
-	err := <-errs
-	if err != nil {
-		in.Close()
-		out.Close()
+	var first atomic.Pointer[error]
+	run := func(dst, src net.Conn, n *atomic.Uint64, down bool) {
+		if err := pipe(ctx, dst, src, n, mt, down); err != nil {
+			first.CompareAndSwap(nil, &err)
+			in.Close()
+			out.Close()
+		}
 	}
-	err = errors.Join(err, <-errs)
+	done := make(chan struct{})
+	go func() {
+		run(out, in, &l.up, false)
+		close(done)
+	}()
+	run(in, out, &l.down, true)
+	<-done
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return err
+	if err := first.Load(); err != nil {
+		return *err
+	}
+	return nil
 }
 
 // at eof half-closes dst if it can; otherwise dst stays open until the other
@@ -140,6 +151,14 @@ func pipe(ctx context.Context, dst, src net.Conn, n *atomic.Uint64, mt meter, do
 				return werr
 			}
 		}
+		// a full buffer means more is waiting: let the kernel move the
+		// stream while it flows
+		if err == nil && r == len(buf) {
+			var eof bool
+			if eof, err = bulk(ctx, dst, src, n, mt, down); eof {
+				err = io.EOF
+			}
+		}
 		if errors.Is(err, io.EOF) {
 			if cw, ok := dst.(interface{ CloseWrite() error }); ok {
 				return cw.CloseWrite()
@@ -150,6 +169,52 @@ func pipe(ctx context.Context, dst, src net.Conn, n *atomic.Uint64, mt meter, do
 			return err
 		}
 	}
+}
+
+// the kernel socket behind c, or nil if c is not a plain pass-through to one
+// right now
+func rawTCP(c net.Conn, read bool) *net.TCPConn {
+	for {
+		if t, ok := c.(*net.TCPConn); ok {
+			return t
+		}
+		u, ok := c.(crossloom.Unwrapper)
+		if !ok {
+			return nil
+		}
+		if read {
+			c = u.UnwrapRead()
+		} else {
+			c = u.UnwrapWrite()
+		}
+		if c == nil {
+			return nil
+		}
+	}
+}
+
+// bytes that may move before the limits are checked again, at most max; 0
+// means the quota is used up
+func (m meter) allow(max int, down bool) int {
+	if m.a == nil {
+		return max
+	}
+	l := m.a.limits.Load()
+	lim := l.up
+	if down {
+		lim = l.down
+	}
+	if lim != nil {
+		max = min(max, lim.Burst())
+	}
+	if l.Quota > 0 {
+		used := m.a.used.Load()
+		if used >= l.Quota {
+			return 0
+		}
+		max = int(min(uint64(max), l.Quota-used))
+	}
+	return max
 }
 
 func (h handler) HandleUDP(ctx context.Context, in crossloom.PacketConn, m *crossloom.Metadata) {
