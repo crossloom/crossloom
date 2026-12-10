@@ -153,6 +153,20 @@ type Replier interface {
 	Reply(err error) error
 }
 
+// Unwrapper is implemented by connections that pass bytes through to
+// another connection unchanged once set up: a SOCKS stream after its
+// reply, a protocol stream after its status. It lets the core move data
+// between two kernel sockets without copying it through user space. A
+// connection that transforms bytes must not implement it.
+type Unwrapper interface {
+	// UnwrapRead returns the connection the remaining input comes from,
+	// or nil while this one still holds bytes of its own. Only the
+	// reading goroutine calls it.
+	UnwrapRead() net.Conn
+	// UnwrapWrite returns the connection writes go to.
+	UnwrapWrite() net.Conn
+}
+
 // PacketConn carries UDP datagrams. ReadPacket returns the destination of
 // a datagram on the inbound side and its source on the outbound side;
 // WritePacket takes the reverse. WritePacket must be safe for concurrent

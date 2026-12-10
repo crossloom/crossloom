@@ -250,6 +250,15 @@ type tunnel struct {
 
 func (c *tunnel) Read(p []byte) (int, error) { return c.r.Read(p) }
 
+func (c *tunnel) UnwrapRead() net.Conn {
+	if c.r.Buffered() > 0 {
+		return nil
+	}
+	return c.TCPConn
+}
+
+func (c *tunnel) UnwrapWrite() net.Conn { return c.TCPConn }
+
 func (c *tunnel) Reply(err error) error {
 	if err == nil {
 		_, err := io.WriteString(c.TCPConn, "HTTP/1.1 200 Connection Established\r\n\r\n")
