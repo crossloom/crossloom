@@ -6,18 +6,15 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net"
 	"net/netip"
 	"os"
 	"sync"
 	"time"
 
 	"github.com/crossloom/crossloom/pkg/crossloom"
-	"gvisor.dev/gvisor/pkg/buffer"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
-	"gvisor.dev/gvisor/pkg/tcpip/link/channel"
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
 	"gvisor.dev/gvisor/pkg/tcpip/network/ipv6"
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
@@ -26,16 +23,11 @@ import (
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-const (
-	nicID = 1
-	// queue is the number of packets the stack may buffer on the way to
-	// the device. It is a buffer, not a cap on connections.
-	queue = 1024
-)
+const nicID = 1
 
 type engine struct {
 	dev        device
-	ep         *channel.Endpoint
+	link       *link
 	st         *stack.Stack
 	udpTimeout time.Duration
 	fake       *pool
@@ -51,7 +43,7 @@ func start(ctx context.Context, dev device, h crossloom.Handler, s settings) (*e
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
-	ep := channel.New(queue, mtu, "")
+	ep := newLink(dev, mtu)
 	if err := st.CreateNIC(nicID, ep); err != nil {
 		st.Close()
 		return nil, fmt.Errorf("create NIC: %v", err)
@@ -72,6 +64,11 @@ func start(ctx context.Context, dev device, h crossloom.Handler, s settings) (*e
 	})
 	sack := tcpip.TCPSACKEnabled(true)
 	st.SetTransportProtocolOption(tcp.ProtocolNumber, &sack)
+	// RACK loss detection walks every unacknowledged segment on each ACK
+	// and holds parallel connections to a fraction of their speed. The
+	// device loses nothing, so the plain SACK recovery is enough.
+	rec := tcpip.TCPRecovery(0)
+	st.SetTransportProtocolOption(tcp.ProtocolNumber, &rec)
 	// A closed connection must not linger in TIME-WAIT. The stack drops a
 	// new SYN for a lingering connection, because the forwarder is not a
 	// listener, and the system reuses a source port after a few thousand
@@ -81,7 +78,7 @@ func start(ctx context.Context, dev device, h crossloom.Handler, s settings) (*e
 	st.SetTransportProtocolOption(tcp.ProtocolNumber, &wait)
 
 	ctx, cancel := context.WithCancel(ctx)
-	e := &engine{dev: dev, ep: ep, st: st, udpTimeout: durationOf(*s.UDPTimeout), cancel: cancel}
+	e := &engine{dev: dev, link: ep, st: st, udpTimeout: durationOf(*s.UDPTimeout), cancel: cancel}
 	if f := s.FakeIP; f != nil {
 		e.fake, e.fakeIP = newPool(f.IPv4, f.IPv6), f
 	}
@@ -102,58 +99,18 @@ func start(ctx context.Context, dev device, h crossloom.Handler, s settings) (*e
 	})
 	st.SetTransportProtocolHandler(udp.ProtocolNumber, udpFwd.HandlePacket)
 
-	e.workers.Go(func() { e.readDevice() })
-	e.workers.Go(func() { e.writeDevice(ctx) })
+	e.workers.Go(ep.read)
+	e.workers.Go(ep.write)
 	return e, nil
 }
 
 func (e *engine) close() error {
 	e.cancel()
 	err := e.dev.Close()
-	e.ep.Close()
+	e.link.stop()
 	e.st.Close()
 	e.workers.Wait()
 	return err
-}
-
-func (e *engine) readDevice() {
-	buf := make([]byte, 1<<16)
-	for {
-		n, err := e.dev.ReadPacket(buf)
-		if err != nil {
-			return
-		}
-		var proto tcpip.NetworkProtocolNumber
-		switch {
-		case n >= header.IPv4MinimumSize && buf[0]>>4 == 4:
-			proto = header.IPv4ProtocolNumber
-		case n >= header.IPv6MinimumSize && buf[0]>>4 == 6:
-			proto = header.IPv6ProtocolNumber
-		default:
-			continue
-		}
-		pkt := stack.NewPacketBuffer(stack.PacketBufferOptions{
-			Payload: buffer.MakeWithData(buf[:n]),
-		})
-		e.ep.InjectInbound(proto, pkt)
-		pkt.DecRef()
-	}
-}
-
-func (e *engine) writeDevice(ctx context.Context) {
-	for {
-		pkt := e.ep.ReadContext(ctx)
-		if pkt == nil {
-			return
-		}
-		v := pkt.ToView()
-		err := e.dev.WritePacket(v.AsSlice())
-		v.Release()
-		pkt.DecRef()
-		if err != nil && errors.Is(err, net.ErrClosed) {
-			return
-		}
-	}
 }
 
 func endpoints(id stack.TransportEndpointID) (netip.AddrPort, crossloom.Addr) {
