@@ -194,4 +194,20 @@ type device interface {
 	Close() error
 }
 
+// a device that leaves tcp segmentation and checksums to the system: a packet
+// read from it may hold many segments and has an unfinished checksum, and
+// WriteOffload writes one like that
+type offloader interface {
+	WriteOffload(parts [][]byte, o offload) error
+}
+
+// how the system finishes a written tcp packet
+type offload struct {
+	headers    uint16 // length of the ip and tcp headers
+	csumStart  uint16 // where the checksummed part starts
+	csumOffset uint16 // where in that part the checksum is stored
+	mss        uint16 // payload of one segment; 0 when the packet is one
+	ipv6       bool
+}
+
 func durationOf(d crossloom.Duration) time.Duration { return time.Duration(d) }

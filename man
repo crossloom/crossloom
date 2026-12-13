@@ -109,6 +109,9 @@ inbounds
                                       0 keeps it until the inbound closes
               name or fd, mtu and udp_timeout are required.
 
+              on linux a named device is opened with offload
+              (IFF_VNET_HDR); a device from fd is used as it was opened.
+
               fake_ip                 answer a and aaaa from a pool and
                                       map the addresses back to domains
                 dns: 198.18.0.2:53    udp address answering queries
