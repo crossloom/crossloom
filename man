@@ -66,10 +66,10 @@ protocol
               half-close is forwarded when the transport supports it.
 
        udp    after an ok status the stream carries frames:
-              len:u16 address payload:[len]
-              len covers the payload only. the client sends one frame per
-              datagram with its destination; the server answers with the
-              address the reply came from.
+              len:u16 address payload
+              len covers the address and the payload. the client sends
+              one frame per datagram with its destination; the server
+              answers with the address the reply came from.
 
        there is no encryption or framing below the request. confidentiality,
        integrity and looks are the transport's job.
@@ -131,6 +131,12 @@ inbounds
                                       flow closes, 0 keeps it until the
                                       inbound closes
               exactly one of name and fd.
+
+              linux opens a named device with segmentation and checksum
+              offload (IFF_VNET_HDR): tcp packets on it are up to 64 kib
+              whatever the mtu, and their checksums are left unfinished. a
+              device passed as fd is used the way it was opened, with
+              offload if it has IFF_VNET_HDR and one packet per mtu if not.
 
               fake_ip                 answer dns with addresses from a
                                       pool and map them back to domains,
@@ -272,6 +278,9 @@ api
                                         outbound, closed and live
        get    /v1/events                ndjson stream of open, close and
                                         reject events
+       get    /debug/pprof/             go runtime profiles, as served by
+                                        net/http/pprof: profile, trace,
+                                        heap, goroutine and the rest
 
        changes return 204. errors return {"error": "..."} with 400 for bad
        input, 404 for a missing name and 409 for a conflict: a key owned by
