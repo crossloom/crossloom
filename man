@@ -225,6 +225,7 @@ api
                                         {"closed": n}
        get    /v1/stats                 bytes per user, inbound, outbound
        get    /v1/events                ndjson: open, close, reject
+       get    /debug/pprof/             net/http/pprof
 
        changes return 204. errors are {"error": "..."}: 400 bad input, 404
        missing name, 409 conflict (key of another user, route to a missing
