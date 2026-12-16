@@ -14,25 +14,23 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// Errors for connections refused or ended by a user limit. All of them
-// match crossloom.ErrRejected.
+// limit errors; all match crossloom.ErrRejected
 var (
 	ErrExpired        = fmt.Errorf("%w: user expired", crossloom.ErrRejected)
 	ErrQuota          = fmt.Errorf("%w: quota exceeded", crossloom.ErrRejected)
 	ErrMaxConnections = fmt.Errorf("%w: too many connections", crossloom.ErrRejected)
 )
 
-// UserStatus is a user with its usage.
 type UserStatus struct {
 	User
-	// Used counts bytes in both directions toward Quota. It survives
-	// changes to the user but not a restart; set it with SetUsed.
+	// bytes in both directions. survives changes to the user, not a
+	// restart
 	Used        uint64 `json:"used"`
 	Connections int64  `json:"connections"`
 }
 
-// account is the live side of a user. It outlives changes to the user,
-// so usage and open connections stay attached to it.
+// live side of a user. outlives changes to it, so usage and open connections
+// stay attached
 type account struct {
 	limits atomic.Pointer[limits]
 	used   atomic.Uint64
@@ -51,7 +49,7 @@ func newLimiter(bps uint64) *rate.Limiter {
 	if bps == 0 {
 		return nil
 	}
-	// The bucket holds one second of traffic.
+	// the bucket holds one second of traffic
 	return rate.NewLimiter(rate.Limit(bps), int(min(bps, 1<<30)))
 }
 
@@ -64,7 +62,6 @@ func (a *account) stopTimer() {
 	}
 }
 
-// acquire admits a new connection.
 func (a *account) acquire() error {
 	l := a.limits.Load()
 	if !l.Expires.IsZero() && !time.Now().Before(l.Expires) {
@@ -82,8 +79,7 @@ func (a *account) acquire() error {
 
 func (a *account) release() { a.active.Add(-1) }
 
-// take accounts n bytes and waits for the rate limit. down is the
-// direction toward the client.
+// counts n bytes and waits for the rate limit; down is toward the client
 func (a *account) take(ctx context.Context, n int, down bool) error {
 	l := a.limits.Load()
 	used := a.used.Add(uint64(n))
@@ -136,10 +132,8 @@ func usersOf(s *snapshot) []User {
 	return out
 }
 
-// PutUser creates or changes a user. Usage and open connections carry
-// over; new limits apply to them at once. Lowering a limit below current
-// usage does not close connections, except that an expiry in the past
-// closes them all.
+// usage and open connections carry over, new limits apply at once. lowering a
+// limit below current usage closes nothing, except an expiry in the past
 func (c *Core) PutUser(u User) error {
 	if u.Name == "" {
 		return errors.New("user name is required")
@@ -165,7 +159,7 @@ func (c *Core) PutUser(u User) error {
 	}
 	l := &limits{User: u, up: newLimiter(u.UpRate), down: newLimiter(u.DownRate)}
 	if old := a.limits.Load(); old != nil {
-		// Keep a limiter whose rate did not change, with its bucket state.
+		// same rate: keep the limiter and its bucket
 		if old.UpRate == u.UpRate {
 			l.up = old.up
 		}
@@ -188,8 +182,7 @@ func (c *Core) PutUser(u User) error {
 	return nil
 }
 
-// SetUsed sets a user's usage, for example to restore it after a restart
-// or to start a new billing period.
+// to restore usage after a restart or start a new billing period
 func (c *Core) SetUsed(name string, used uint64) error {
 	a, ok := c.live.Load().users[name]
 	if !ok {
@@ -199,7 +192,7 @@ func (c *Core) SetUsed(name string, used uint64) error {
 	return nil
 }
 
-// DeleteUser removes a user. Open connections are not touched.
+// open connections are not touched
 func (c *Core) DeleteUser(name string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

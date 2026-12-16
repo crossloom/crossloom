@@ -9,8 +9,7 @@ import (
 
 var Default = Build
 
-// Build builds bin/crossloom. $TAGS lists extra build tags, comma
-// separated, for example TAGS=with_tun.
+// builds bin/crossloom; $TAGS adds build tags, comma separated
 func Build() error {
 	cmd := exec.Command("go", "build", "-C", "..", "-trimpath", "-tags", os.Getenv("TAGS"), "-o", "bin/", "./cmd/crossloom")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

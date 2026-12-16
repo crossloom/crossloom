@@ -18,9 +18,8 @@ func checkSystem(y *systemSettings) error {
 	return nil
 }
 
-// configure brings the device up with its addresses and sends routes to
-// it through a separate table. Excluded destinations and marked sockets
-// keep the main table, by rules just before the table's rule:
+// routes go into a separate table. excluded destinations and marked
+// sockets keep the main table, by rules just before the rule of the table:
 //
 //	priority-2: fwmark exclude_mark lookup main
 //	priority-1: to exclude lookup main

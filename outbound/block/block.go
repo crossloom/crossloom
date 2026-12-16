@@ -1,4 +1,4 @@
-// Package block refuses every connection with crossloom.ErrRejected.
+// refuses everything with crossloom.ErrRejected
 package block
 
 import (

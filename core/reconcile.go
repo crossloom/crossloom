@@ -8,10 +8,8 @@ import (
 	"slices"
 )
 
-// Reconcile changes the running state into s, touching only what differs:
-// unchanged inbounds keep their sockets and unchanged outbounds keep their
-// instances. s is checked first; a failure after that stops at the
-// failing step and leaves the steps before it applied.
+// changes the running state into s, touching only what differs. s is checked
+// first; a failure after that stops there and leaves earlier steps applied
 func (c *Core) Reconcile(s State) error {
 	if err := Check(s); err != nil {
 		return err
@@ -24,7 +22,7 @@ func (c *Core) Reconcile(s State) error {
 		if i := slices.IndexFunc(cur.Users, func(v User) bool { return v.Name == u.Name }); i >= 0 && sameUser(cur.Users[i], u) {
 			continue
 		}
-		// A key may move between users; free it first.
+		// a key may move between users: free it first
 		for _, v := range cur.Users {
 			if v.Key == u.Key && v.Name != u.Name && !keepUsers[v.Name] {
 				if err := c.DeleteUser(v.Name); err != nil {
@@ -62,8 +60,8 @@ func (c *Core) Reconcile(s State) error {
 	return nil
 }
 
-// reconcileModules puts new and changed modules when put is set and
-// deletes missing ones when del is set.
+// puts new and changed modules if put is set, deletes missing ones if del is
+// set
 func reconcileModules(cur, want []Module, put func(Module) error, del func(string) error) error {
 	if put != nil {
 		for _, m := range want {

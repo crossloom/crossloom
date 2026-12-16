@@ -7,8 +7,7 @@ import (
 	"github.com/crossloom/crossloom/pkg/crossloom"
 )
 
-// State is everything the core runs: the same shape is read from the
-// configuration file and returned by the API.
+// everything the core runs; the config file and the api use the same shape
 type State struct {
 	Users     []User   `json:"users"`
 	Inbounds  []Module `json:"inbounds"`
@@ -16,25 +15,21 @@ type State struct {
 	Routes    []Rule   `json:"routes"`
 }
 
-// User maps a key presented by a client to a name used in routing,
-// connections and statistics. Every limit is off when absent or zero.
+// limits are off when absent or zero
 type User struct {
 	Name string `json:"name"`
 	Key  string `json:"key"`
-	// UpRate and DownRate cap the user's throughput in bytes per second,
-	// shared by all of the user's connections. Up flows toward the
-	// destination.
+	// bytes per second, shared by all the user's connections. up is toward
+	// the destination
 	UpRate   uint64 `json:"up_rate,omitempty"`
 	DownRate uint64 `json:"down_rate,omitempty"`
-	// Quota caps the bytes counted in Used, both directions together.
+	// cap on Used, both directions together
 	Quota uint64 `json:"quota,omitempty"`
-	// Expires ends the user's connections and refuses new ones from then on.
-	Expires time.Time `json:"expires,omitzero"`
-	// MaxConnections caps the user's simultaneous connections.
-	MaxConnections int `json:"max_connections,omitempty"`
+	// ends the user's connections and refuses new ones from then on
+	Expires        time.Time `json:"expires,omitzero"`
+	MaxConnections int       `json:"max_connections,omitempty"`
 }
 
-// Module is an inbound or outbound instance.
 type Module struct {
 	Tag      string          `json:"tag"`
 	Type     string          `json:"type"`
@@ -43,9 +38,8 @@ type Module struct {
 
 func (m Module) spec() crossloom.Spec { return crossloom.Spec{Type: m.Type, Settings: m.Settings} }
 
-// Rule sends matching connections to Outbound. All present conditions must
-// match; within a list, any entry may match. A rule with no conditions
-// matches everything.
+// all present conditions must match; inside a list any entry may. no
+// conditions matches everything
 type Rule struct {
 	Inbound      []string `json:"inbound,omitempty"`
 	Network      string   `json:"network,omitempty"`

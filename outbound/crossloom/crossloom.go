@@ -1,5 +1,5 @@
-// Package crossloom is the client side of the crossloom protocol: every
-// connection opens a new stream over the transport.
+// client side of the protocol: every connection is a new stream over the
+// transport
 package crossloom
 
 import (
@@ -19,10 +19,9 @@ func init() { crossloom.RegisterOutbound("crossloom", New) }
 type settings struct {
 	Transport crossloom.Spec `json:"transport"`
 	Key       string         `json:"key"`
-	// Early returns the connection without waiting for the server's
-	// status, so the first bytes leave with the request. The status is
-	// read on the first Read; if it is not OK, that Read fails. The inbound
-	// then reports success to its client before the server has connected.
+	// return without waiting for the status, so the first bytes leave with
+	// the request. the status is read on the first Read, which fails if it
+	// is not ok; by then the inbound has told its client "connected"
 	Early bool `json:"early"`
 }
 
@@ -52,8 +51,8 @@ func New(raw json.RawMessage) (crossloom.Outbound, error) {
 
 func (o *outbound) Close() error { return o.d.Close() }
 
-// open dials a stream and sends a request; unless early, it waits for the
-// status. ctx bounds only the opening.
+// dials a stream and sends the request; waits for the status unless early. ctx
+// bounds only the opening
 func (o *outbound) open(ctx context.Context, q protocol.Request) (net.Conn, *bufio.Reader, error) {
 	q.Key = o.Key
 	req, err := q.Append(nil)
@@ -104,12 +103,12 @@ func (o *outbound) ListenUDP(ctx context.Context, m *crossloom.Metadata) (crossl
 	return &earlyPacketConn{PacketConn: pc, r: r}, nil
 }
 
-// earlyConn reads the status before the first byte of data.
+// reads the status before the first data byte
 type earlyConn struct {
 	*protocol.Conn
 	once sync.Once
 	err  error
-	read bool // status has been read; used by the reading goroutine only
+	read bool // status has been read; reader goroutine only
 }
 
 func (c *earlyConn) Read(p []byte) (int, error) {
@@ -121,7 +120,7 @@ func (c *earlyConn) Read(p []byte) (int, error) {
 	return c.Conn.Read(p)
 }
 
-// UnwrapRead hides the transport until the status has been consumed.
+// hides the transport until the status is consumed
 func (c *earlyConn) UnwrapRead() net.Conn {
 	if !c.read || c.err != nil {
 		return nil

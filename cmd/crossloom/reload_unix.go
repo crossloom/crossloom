@@ -12,8 +12,8 @@ import (
 	"github.com/crossloom/crossloom/core"
 )
 
-// reload applies the file again on every SIGHUP until ctx ends. Only what
-// changed is touched; the api section is read once at start.
+// applies the file again on every sighup; the api section is read only at
+// start
 func reload(ctx context.Context, path string, c *core.Core) {
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)

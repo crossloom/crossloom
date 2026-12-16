@@ -14,8 +14,7 @@ const (
 	canOpenFD = true
 )
 
-// create opens /dev/net/tun and attaches to the named device, creating it
-// if it does not exist.
+// attaches to the named device, creating it if needed
 func create(name string, _ uint32) (device, string, error) {
 	dev, err := attach(name)
 	return dev, name, err
@@ -39,8 +38,8 @@ func attach(name string) (device, error) {
 	return openFD(fd)
 }
 
-// openFD takes over a device opened with IFF_TUN and IFF_NO_PI. With
-// IFF_VNET_HDR the device also offloads segmentation and checksums.
+// the device must be opened with IFF_TUN and IFF_NO_PI; with IFF_VNET_HDR it
+// also offloads segmentation and checksums
 func openFD(fd int) (device, error) {
 	if err := unix.SetNonblock(fd, true); err != nil {
 		return nil, err
@@ -56,7 +55,7 @@ func openFD(fd int) (device, error) {
 	if err := unix.IoctlSetPointerInt(fd, unix.TUNSETVNETHDRSZ, vnetHdrLen); err != nil {
 		return nil, fmt.Errorf("vnet header size: %w", err)
 	}
-	// UDP segmentation stays off: a datagram is forwarded as it was sent.
+	// no udp segmentation: a datagram is forwarded as it was sent
 	if err := unix.IoctlSetInt(fd, unix.TUNSETOFFLOAD, unix.TUN_F_CSUM|unix.TUN_F_TSO4|unix.TUN_F_TSO6); err != nil {
 		return nil, fmt.Errorf("offload: %w", err)
 	}
@@ -77,23 +76,21 @@ func (d rawDevice) WritePacket(pkt []byte) error {
 }
 func (d rawDevice) Close() error { return d.f.Close() }
 
-// struct virtio_net_hdr in host byte order precedes every packet of a
-// device with IFF_VNET_HDR:
+// struct virtio_net_hdr, host byte order, before every packet:
 //
 //	flags:u8 gso_type:u8 hdr_len:u16 gso_size:u16 csum_start:u16 csum_offset:u16
 const (
 	vnetHdrLen    = 10
-	vnetNeedsCsum = 1 // flags: the transport checksum is left to the receiver
+	vnetNeedsCsum = 1 // flags: the receiver finishes the transport checksum
 	vnetTCPv4     = 1 // gso_type
 	vnetTCPv6     = 4
-	// maxParts is how many pieces of a packet go to the system as they
-	// are; a packet in more pieces is joined first.
+	// a packet in more pieces than this is joined before writing
 	maxParts = 16
 )
 
-// vnetDevice reads and writes one packet per call, like rawDevice, but a
-// TCP packet may hold many segments: the system splits what is written
-// and does not split what is read. One goroutine reads and one writes.
+// one packet per call like rawDevice, but a tcp packet may hold many segments:
+// the system splits what is written and does not split what is read. one
+// reader, one writer
 type vnetDevice struct {
 	f    *os.File
 	rc   syscall.RawConn
@@ -104,8 +101,8 @@ type vnetDevice struct {
 	flat []byte
 }
 
-// ReadPacket ignores the header: a long packet is passed on whole, and
-// its checksum is not verified by the stack.
+// the header is ignored: a long packet goes on whole, and the stack does not
+// verify checksums
 func (d *vnetDevice) ReadPacket(buf []byte) (int, error) {
 	d.riov[0], d.riov[1] = d.rhdr[:], buf
 	var n int

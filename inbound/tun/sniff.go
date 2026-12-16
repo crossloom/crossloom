@@ -13,16 +13,14 @@ import (
 	"time"
 )
 
-// sniffLimit is how much of the stream sniffing may read: the TLS record
-// size limit, which covers any ClientHello sent in one record, and any
-// reasonable request line and headers.
+// how much sniffing may read: the tls record limit, enough for a clienthello
+// in one record and for any sane request line and headers
 const sniffLimit = 16 << 10
 
 var errSniffOnly = errors.New("sniff only")
 
-// sniff reads the start of c and returns the domain from a TLS
-// ClientHello's server_name or an HTTP/1 Host header, and a connection
-// that replays what was read.
+// reads the start of c: the domain from a tls clienthello server_name or an
+// http/1 host header, and a conn that replays what was read
 func sniff(c net.Conn, timeout time.Duration) (net.Conn, string) {
 	_ = c.SetReadDeadline(time.Now().Add(timeout))
 	defer c.SetReadDeadline(time.Time{})
@@ -37,7 +35,7 @@ func sniffName(r *bufio.Reader) string {
 	if err != nil {
 		return ""
 	}
-	if b[0] == 22 { // TLS handshake record
+	if b[0] == 22 { // tls handshake record
 		var name string
 		cfg := &tls.Config{GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 			name = hello.ServerName
@@ -60,8 +58,7 @@ func sniffName(r *bufio.Reader) string {
 	return hostName(host)
 }
 
-// hostName returns a lowercase DNS name, or "" for IP literals and
-// malformed names.
+// lowercase dns name, or "" for ip literals and malformed names
 func hostName(name string) string {
 	name = strings.TrimSuffix(name, ".")
 	if name == "" || len(name) > 253 {
@@ -78,7 +75,7 @@ func hostName(name string) string {
 	return strings.ToLower(name)
 }
 
-// readOnly lets crypto/tls parse a ClientHello without answering it.
+// lets crypto/tls parse a clienthello without answering it
 type readOnly struct{ r io.Reader }
 
 func (c readOnly) Read(p []byte) (int, error)     { return c.r.Read(p) }
@@ -90,7 +87,7 @@ func (readOnly) SetDeadline(time.Time) error      { return nil }
 func (readOnly) SetReadDeadline(time.Time) error  { return nil }
 func (readOnly) SetWriteDeadline(time.Time) error { return nil }
 
-// replayConn returns prefix before reading from Conn.
+// returns prefix before reading from Conn
 type replayConn struct {
 	net.Conn
 	prefix []byte

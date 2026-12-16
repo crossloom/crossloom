@@ -1,10 +1,6 @@
-// Package tun is an inbound that terminates IP packets from a TUN device
-// in a userspace TCP/IP stack (gVisor netstack).
-//
-// Optional parts, each enabled by its own settings: fake_ip answers DNS
-// queries with addresses from a private pool and maps them back to
-// domains; sniff reads the domain from TLS ClientHello or the HTTP Host
-// header; system assigns addresses and installs routes.
+// tun inbound: ip packets from a tun device end in a userspace stack (gvisor
+// netstack). fake_ip, sniff and system are optional, each on only with its own
+// settings
 package tun
 
 import (
@@ -25,15 +21,14 @@ func init() {
 }
 
 type settings struct {
-	// Name of a device to create or attach to.
+	// device to create or attach to
 	Name string `json:"name"`
-	// FD of an already opened device, for example from Android
-	// VpnService or a parent process.
-	FD *int `json:"fd"`
-	// MTU of the device.
+	// an already opened device, e.g. from android VpnService or a parent
+	// process
+	FD  *int   `json:"fd"`
 	MTU uint32 `json:"mtu"`
-	// UDPTimeout closes a UDP flow after this long without packets from
-	// the device. 0 keeps flows open until the inbound is closed.
+	// idle time after which a udp flow closes; 0 keeps it until the
+	// inbound closes
 	UDPTimeout *crossloom.Duration `json:"udp_timeout"`
 
 	FakeIP *fakeIPSettings `json:"fake_ip"`
@@ -42,37 +37,35 @@ type settings struct {
 }
 
 type fakeIPSettings struct {
-	// DNS is the address inside the tunnel that answers queries. Point
-	// the system resolver at it.
+	// address inside the tunnel that answers queries; point the system
+	// resolver at it
 	DNS netip.AddrPort `json:"dns"`
-	// IPv4 and IPv6 are the pools; at least one is required. A domain
-	// gets the same offset in both.
+	// pools, at least one. a domain has the same offset in both
 	IPv4 netip.Prefix `json:"ipv4"`
 	IPv6 netip.Prefix `json:"ipv6"`
-	// TTL is the time to live in answers.
+	// ttl in answers
 	TTL crossloom.Duration `json:"ttl"`
-	// Upstream receives queries other than A and AAAA, sent through the
-	// core like any UDP packet. Without it they are answered NOTIMP.
+	// gets queries other than a and aaaa, through the core; without it
+	// they get notimp
 	Upstream crossloom.Addr `json:"upstream"`
 }
 
 type sniffSettings struct {
-	// Timeout bounds the wait for the client's first bytes. Protocols
-	// where the server speaks first wait this long.
+	// wait for the first bytes from the client; server-first protocols
+	// wait this long
 	Timeout crossloom.Duration `json:"timeout"`
 }
 
 type systemSettings struct {
-	// Address is assigned to the device.
+	// addresses of the device
 	Address []netip.Prefix `json:"address"`
-	// Routes are sent into the device.
+	// destinations sent into the device
 	Routes []netip.Prefix `json:"routes"`
-	// Exclude keeps these destinations on the routes they had before,
-	// typically the server's address.
+	// destinations kept on the route they had, typically the server
 	Exclude []netip.Prefix `json:"exclude"`
-	// Linux: Routes go into Table, looked up by a rule at Priority;
-	// Exclude rules sit just before it. ExcludeMark sends sockets with
-	// this mark (see the direct outbound) past the device too.
+	// linux: Routes go into Table, found by a rule at Priority; Exclude
+	// rules sit just before it. sockets with ExcludeMark (see the direct
+	// outbound) skip the device too
 	Table       uint32 `json:"table"`
 	Priority    uint32 `json:"priority"`
 	ExcludeMark uint32 `json:"exclude_mark"`
@@ -87,7 +80,7 @@ type inbound struct {
 	closed  bool
 }
 
-// New validates settings. The device is opened by Start.
+// only validates; Start opens the device
 func New(raw json.RawMessage) (crossloom.Inbound, error) {
 	var s settings
 	if err := crossloom.DecodeSettings(raw, &s); err != nil {
@@ -194,23 +187,23 @@ func (t *inbound) Close() error {
 	return err
 }
 
-// device carries one IP packet per call, without any framing.
+// one ip packet per call, no framing
 type device interface {
 	ReadPacket(buf []byte) (int, error)
 	WritePacket(pkt []byte) error
 	Close() error
 }
 
-// offloader is a device that leaves TCP segmentation and checksums to
-// the system. A packet read from it may hold many segments and carries
-// an unfinished checksum; WriteOffload writes such a packet.
+// a device that leaves tcp segmentation and checksums to the system: a packet
+// read from it may hold many segments and has an unfinished checksum, and
+// WriteOffload writes one like that
 type offloader interface {
 	WriteOffload(parts [][]byte, o offload) error
 }
 
-// offload tells the system how to finish a written TCP packet.
+// how the system finishes a written tcp packet
 type offload struct {
-	headers    uint16 // length of the IP and TCP headers
+	headers    uint16 // length of the ip and tcp headers
 	csumStart  uint16 // where the checksummed part starts
 	csumOffset uint16 // where in that part the checksum is stored
 	mss        uint16 // payload of one segment; 0 when the packet is one

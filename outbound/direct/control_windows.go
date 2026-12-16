@@ -24,7 +24,7 @@ func socketControl(s settings) (func(string, string, syscall.RawConn) error, err
 		if err != nil {
 			return err
 		}
-		// IP_UNICAST_IF takes the index in network byte order.
+		// IP_UNICAST_IF wants the index in network byte order
 		var be [4]byte
 		binary.BigEndian.PutUint32(be[:], uint32(iface.Index))
 		v4 := int(binary.NativeEndian.Uint32(be[:]))
@@ -34,8 +34,9 @@ func socketControl(s settings) (func(string, string, syscall.RawConn) error, err
 				if err = windows.SetsockoptInt(h, windows.IPPROTO_IPV6, unicastIf, iface.Index); err != nil {
 					return
 				}
-				// A dual-stack socket sends IPv4 too; a v6-only one
-				// rejects the option, which is fine.
+				// a dual-stack socket sends ipv4 too; a
+				// v6-only one rejects the option, which is
+				// fine
 				_ = windows.SetsockoptInt(h, windows.IPPROTO_IP, unicastIf, v4)
 				return
 			}

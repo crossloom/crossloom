@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// steps undoes configuration in reverse order.
+// undo steps, run in reverse order
 type steps []func() error
 
 func (s steps) undo() error {

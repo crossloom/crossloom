@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// Spec selects a module type and its settings.
 type Spec struct {
 	Type     string          `json:"type"`
 	Settings json.RawMessage `json:"settings,omitempty"`
@@ -25,8 +24,7 @@ type (
 	ListenerFactory func(settings json.RawMessage) (Listener, error)
 )
 
-// TransportFactories builds both sides of a transport. Either may be nil
-// for a transport that only has one side.
+// either side may be nil
 type TransportFactories struct {
 	Dialer   DialerFactory
 	Listener ListenerFactory
@@ -115,7 +113,7 @@ func NewListener(s Spec) (Listener, error) {
 	return f.Listener(s.Settings)
 }
 
-// Modules lists the module types built into the binary, sorted by name.
+// sorted by name
 func Modules() (inbounds, outbounds, transports []string) {
 	registry.RLock()
 	defer registry.RUnlock()
@@ -124,8 +122,7 @@ func Modules() (inbounds, outbounds, transports []string) {
 		slices.Sorted(maps.Keys(registry.transports))
 }
 
-// DecodeSettings decodes module settings into v, rejecting unknown fields
-// and trailing data. Missing settings decode as an empty object.
+// strict: unknown fields and trailing data are errors. missing settings are {}
 func DecodeSettings(raw json.RawMessage, v any) error {
 	if len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		raw = json.RawMessage("{}")
@@ -141,7 +138,7 @@ func DecodeSettings(raw json.RawMessage, v any) error {
 	return nil
 }
 
-// Duration is a time.Duration written as a Go duration string ("10s").
+// go duration string, "10s"
 type Duration time.Duration
 
 func (d Duration) MarshalText() ([]byte, error) { return []byte(time.Duration(d).String()), nil }

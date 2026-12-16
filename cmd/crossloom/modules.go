@@ -1,7 +1,6 @@
 package main
 
-// Modules built into every binary. Optional modules are in modules_*.go
-// files behind build tags.
+// in every binary; optional modules are in modules_*.go behind build tags
 import (
 	_ "github.com/crossloom/crossloom/inbound/crossloom"
 	_ "github.com/crossloom/crossloom/inbound/http"

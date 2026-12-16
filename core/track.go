@@ -13,7 +13,7 @@ import (
 	"github.com/crossloom/crossloom/pkg/crossloom"
 )
 
-// Connection is a TCP connection or a UDP association in progress.
+// a tcp connection or a udp flow
 type Connection struct {
 	ID        uint64            `json:"id,omitzero"`
 	Inbound   string            `json:"inbound"`
@@ -28,8 +28,7 @@ type Connection struct {
 	Dropped   uint64            `json:"dropped,omitempty"`
 }
 
-// Event reports a connection being opened, closed or rejected. Rejected
-// connections were never opened and have no id or opened time.
+// rejected connections were never opened: no id, no opened time
 type Event struct {
 	Type       string     `json:"type"`
 	Time       time.Time  `json:"time"`
@@ -37,15 +36,13 @@ type Event struct {
 	Error      string     `json:"error,omitempty"`
 }
 
-// Totals counts payload bytes. Up flows from the inbound side to the
-// outbound side.
+// payload bytes; up is inbound to outbound
 type Totals struct {
 	Up   uint64 `json:"up"`
 	Down uint64 `json:"down"`
 }
 
-// Stats covers everything since the core started, open connections
-// included.
+// since start, open connections included
 type Stats struct {
 	Connections int               `json:"connections"`
 	Total       Totals            `json:"total"`
@@ -80,7 +77,7 @@ func (t *tracker) init() {
 	t.closed = Stats{Users: map[string]Totals{}, Inbounds: map[string]Totals{}, Outbounds: map[string]Totals{}}
 }
 
-// stop refuses new connections, ends open ones and waits for them.
+// refuses new connections, ends open ones and waits for them
 func (t *tracker) stop() {
 	t.mu.Lock()
 	t.stopped = true
@@ -99,7 +96,7 @@ func describe(m *crossloom.Metadata) Connection {
 	return c
 }
 
-// open registers a connection, or returns nil if the core is closing.
+// nil when the core is closing
 func (t *tracker) open(ctx context.Context, m *crossloom.Metadata) (*conn, context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	c := &conn{info: describe(m), cancel: cancel, legs: map[string]*leg{}}
@@ -190,8 +187,7 @@ func (t *tracker) emitLocked(ev Event) {
 	}
 }
 
-// Subscription receives events in order. Events wait in memory until
-// Next takes them, however far behind the subscriber is.
+// events wait in memory until Next takes them, however far behind
 type Subscription struct {
 	t      *tracker
 	mu     sync.Mutex
@@ -210,8 +206,7 @@ func (s *Subscription) push(ev Event) {
 	}
 }
 
-// Next returns the next event, waiting for one if needed. It fails when
-// ctx ends or the subscription is closed.
+// waits for an event; fails when ctx ends or the subscription closes
 func (s *Subscription) Next(ctx context.Context) (Event, error) {
 	for {
 		s.mu.Lock()
@@ -235,7 +230,7 @@ func (s *Subscription) Next(ctx context.Context) (Event, error) {
 	}
 }
 
-// Close ends the subscription and drops queued events.
+// drops queued events
 func (s *Subscription) Close() {
 	s.t.mu.Lock()
 	delete(s.t.watchers, s)
@@ -249,7 +244,6 @@ func (s *Subscription) Close() {
 	}
 }
 
-// Subscribe starts receiving events.
 func (t *tracker) Subscribe() *Subscription {
 	s := &Subscription{t: t, ready: make(chan struct{}, 1)}
 	t.mu.Lock()
@@ -258,7 +252,7 @@ func (t *tracker) Subscribe() *Subscription {
 	return s
 }
 
-// Filter selects connections. Empty fields match everything.
+// empty fields match everything
 type Filter struct {
 	ID       uint64
 	User     string
@@ -281,7 +275,7 @@ func (t *tracker) list() []*conn {
 	return out
 }
 
-// Connections lists open connections ordered by ID.
+// ordered by id
 func (t *tracker) Connections(f Filter) []Connection {
 	out := []Connection{}
 	for _, c := range t.list() {
@@ -292,7 +286,7 @@ func (t *tracker) Connections(f Filter) []Connection {
 	return out
 }
 
-// CloseConnections ends the matching connections and returns how many.
+// returns how many it ended
 func (t *tracker) CloseConnections(f Filter) int {
 	n := 0
 	for _, c := range t.list() {

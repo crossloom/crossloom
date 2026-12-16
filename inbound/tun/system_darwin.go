@@ -14,10 +14,9 @@ func checkSystem(y *systemSettings) error {
 	return nil
 }
 
-// configure brings the device up with its addresses and adds routes to
-// it. Excluded destinations get a route through whatever they used before.
-// A route must not equal an existing one: use 0.0.0.0/1 and 128.0.0.0/1
-// rather than 0.0.0.0/0.
+// brings the device up with its addresses and routes. excluded destinations
+// get a route through whatever they used before. a route must not equal an
+// existing one: use 0.0.0.0/1 and 128.0.0.0/1, not 0.0.0.0/0
 func configure(name string, mtu uint32, y *systemSettings) (func() error, error) {
 	var undo steps
 	fail := func(err error) (func() error, error) { return nil, errors.Join(err, undo.undo()) }
@@ -35,7 +34,7 @@ func configure(name string, mtu uint32, y *systemSettings) (func() error, error)
 			return fail(err)
 		}
 	}
-	// Look up current routes for exclusions before adding ours.
+	// look up current routes for exclusions before adding ours
 	for _, x := range y.Exclude {
 		via, err := currentRoute(x.Addr())
 		if err != nil {
@@ -64,8 +63,7 @@ func routeArgs(p netip.Prefix) []string {
 	return []string{"-inet6", "-net", p.String()}
 }
 
-// currentRoute returns the gateway or interface arguments of the route
-// the system uses for a.
+// gateway or interface arguments of the route the system uses for a
 func currentRoute(a netip.Addr) ([]string, error) {
 	args := []string{"-n", "get"}
 	if a.Is6() {

@@ -1,6 +1,5 @@
-// Package direct connects to destinations from this host using the system
-// resolver. It applies no filtering: any address the host can reach,
-// including loopback and private networks, is reachable through it.
+// dials from this host with the system resolver. no filtering: loopback and
+// private networks are reachable too
 package direct
 
 import (
@@ -16,11 +15,10 @@ import (
 func init() { crossloom.RegisterOutbound("direct", New) }
 
 type settings struct {
-	// Interface binds sockets to a network interface, so traffic leaves
-	// through it whatever the routing table says (SO_BINDTODEVICE on
-	// Linux, IP_BOUND_IF on macOS, IP_UNICAST_IF on Windows).
+	// bind sockets to an interface, whatever the routing table says
+	// (SO_BINDTODEVICE, IP_BOUND_IF, IP_UNICAST_IF)
 	Interface string `json:"interface"`
-	// Mark sets SO_MARK on sockets, for policy routing (Linux only).
+	// SO_MARK for policy routing, linux only
 	Mark uint32 `json:"mark"`
 }
 
@@ -49,9 +47,8 @@ func (o *outbound) DialTCP(ctx context.Context, m *crossloom.Metadata) (net.Conn
 	return o.d.DialContext(ctx, "tcp", m.Dest.String())
 }
 
-// ListenUDP opens one unconnected socket for the association. Domain
-// destinations are resolved once per association; replies from an
-// address a domain resolved to are reported with that domain.
+// one unconnected socket per flow. a domain is resolved once per flow; replies
+// from its addresses are reported with the domain
 func (o *outbound) ListenUDP(ctx context.Context, m *crossloom.Metadata) (crossloom.PacketConn, error) {
 	pc, err := o.lc.ListenPacket(ctx, "udp", ":0")
 	if err != nil {
@@ -101,7 +98,7 @@ func (c *packetConn) WritePacket(p []byte, a crossloom.Addr) (int, error) {
 		}
 	}
 	if ip.Is4() {
-		// The socket is dual-stack; IPv4 goes out as IPv4-mapped.
+		// the socket is dual-stack: ipv4 goes out ipv4-mapped
 		ip = netip.AddrFrom16(ip.As16())
 	}
 	return c.conn.WriteToUDPAddrPort(p, netip.AddrPortFrom(ip, a.Port))

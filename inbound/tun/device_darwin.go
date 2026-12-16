@@ -16,8 +16,7 @@ const (
 	canOpenFD = true
 )
 
-// create opens a utun device. name is "utun" for the next free unit or
-// "utunN" for unit N.
+// name is "utun" for the next free unit or "utunN" for unit N
 func create(name string, _ uint32) (device, string, error) {
 	unit := uint32(0)
 	if name != "utun" {
@@ -54,8 +53,7 @@ func create(name string, _ uint32) (device, string, error) {
 	return dev, ifname, nil
 }
 
-// openFD takes over a utun descriptor. utun prefixes every packet with a
-// 4-byte address family.
+// utun prefixes every packet with a 4-byte address family
 func openFD(fd int) (device, error) {
 	if err := unix.SetNonblock(fd, true); err != nil {
 		return nil, err

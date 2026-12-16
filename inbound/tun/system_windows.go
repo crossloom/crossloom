@@ -17,8 +17,7 @@ func checkSystem(y *systemSettings) error {
 	return nil
 }
 
-// configure assigns addresses and adds routes to the adapter. Excluded
-// destinations get a route through whatever they used before.
+// excluded destinations get a route through whatever they used before
 func configure(name string, mtu uint32, y *systemSettings) (func() error, error) {
 	var undo steps
 	fail := func(err error) (func() error, error) { return nil, errors.Join(err, undo.undo()) }
@@ -71,9 +70,8 @@ func ipv(a netip.Addr) string {
 	return "ipv6"
 }
 
-// currentRoute finds the route the system uses for a, ignoring the
-// adapter being configured: the longest matching prefix, then the lowest
-// metric.
+// the route the system uses for a, ignoring our adapter: longest prefix, then
+// lowest metric
 func currentRoute(a netip.Addr, skip uint32) (uint32, netip.Addr, error) {
 	fam := uint16(windows.AF_INET)
 	if a.Is6() {

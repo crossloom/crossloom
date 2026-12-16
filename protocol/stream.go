@@ -11,8 +11,7 @@ import (
 	"github.com/crossloom/crossloom/pkg/crossloom"
 )
 
-// Conn is a stream whose reads go through a buffered reader that may hold
-// bytes already read past a request.
+// reads go through a buffered reader that may hold bytes read past the request
 type Conn struct {
 	net.Conn
 	R *bufio.Reader
@@ -20,7 +19,6 @@ type Conn struct {
 
 func (c *Conn) Read(p []byte) (int, error) { return c.R.Read(p) }
 
-// UnwrapRead implements crossloom.Unwrapper.
 func (c *Conn) UnwrapRead() net.Conn {
 	if c.R.Buffered() > 0 {
 		return nil
@@ -28,10 +26,8 @@ func (c *Conn) UnwrapRead() net.Conn {
 	return c.Conn
 }
 
-// UnwrapWrite implements crossloom.Unwrapper.
 func (c *Conn) UnwrapWrite() net.Conn { return c.Conn }
 
-// CloseWrite half-closes the stream if the transport supports it.
 func (c *Conn) CloseWrite() error {
 	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
 		return cw.CloseWrite()
@@ -39,12 +35,9 @@ func (c *Conn) CloseWrite() error {
 	return nil
 }
 
-// PacketConn carries UDP frames over a stream.
-//
-// Writes do not wait for the stream: WritePacket queues the frame and a
-// flusher writes everything queued in one call, so a busy association
-// costs one write per batch instead of one per datagram. Reads take as
-// many frames as one read returns.
+// udp frames over a stream. WritePacket only queues; a flusher writes
+// everything queued in one call, so a busy flow costs a write per batch, not
+// per datagram. reads take as many frames as one read returns
 type PacketConn struct {
 	conn net.Conn
 	r    io.Reader
@@ -61,15 +54,13 @@ type PacketConn struct {
 }
 
 const (
-	// readBuffer is the initial read buffer; it grows to fit larger frames.
+	// initial size; grows to fit larger frames
 	readBuffer = 16 << 10
-	// writeBacklog is how many queued bytes make WritePacket wait for the
-	// stream, the same back-pressure a direct write would give.
+	// queued bytes after which WritePacket waits, as a direct write would
 	writeBacklog = 256 << 10
 )
 
-// NewPacketConn frames datagrams over c, reading through r. ReadPacket is
-// not safe for concurrent use; WritePacket is.
+// ReadPacket is for one goroutine, WritePacket for any
 func NewPacketConn(c net.Conn, r io.Reader) *PacketConn {
 	p := &PacketConn{conn: c, r: r}
 	p.room.L = &p.mu
@@ -101,7 +92,6 @@ func (p *PacketConn) ReadPacket(b []byte) (int, crossloom.Addr, error) {
 	}
 }
 
-// fill reads more of the stream after the unread bytes.
 func (p *PacketConn) fill() error {
 	if p.rbuf == nil {
 		p.rbuf = make([]byte, readBuffer)
@@ -114,7 +104,8 @@ func (p *PacketConn) fill() error {
 			p.re = copy(p.rbuf, p.rbuf[p.rs:p.re])
 			p.rs = 0
 		} else {
-			// One frame fills the buffer: make room for the largest.
+			// one frame fills the buffer: make room for the
+			// largest
 			grown := make([]byte, 2+MaxFrame)
 			p.re = copy(grown, p.rbuf[:p.re])
 			p.rbuf = grown
@@ -155,7 +146,6 @@ func (p *PacketConn) WritePacket(b []byte, a crossloom.Addr) (int, error) {
 	return len(b), nil
 }
 
-// flush writes queued frames until none are left.
 func (p *PacketConn) flush() {
 	p.mu.Lock()
 	defer p.mu.Unlock()

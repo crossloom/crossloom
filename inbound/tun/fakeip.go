@@ -9,10 +9,9 @@ import (
 	"sync"
 )
 
-// pool hands out fake addresses for domains. Offset i maps to the i-th
-// address of each pool, so a domain has the same offset in IPv4 and IPv6.
-// When every offset is taken, the least recently used domain without open
-// connections gives its offset up.
+// fake addresses for domains. offset i is the i-th address of each pool, so a
+// domain has the same offset in ipv4 and ipv6. when all are taken, the least
+// recently used domain with no open connections gives its offset up
 type pool struct {
 	v4, v6 netip.Prefix
 	size   uint64 // usable offsets, starting at 1
@@ -38,7 +37,7 @@ func newPool(v4, v6 netip.Prefix) *pool {
 			continue
 		}
 		host := p.Addr().BitLen() - p.Bits()
-		// Skip the network address and, for IPv4, broadcast.
+		// skip the network address and, for ipv4, broadcast
 		if host < 63 {
 			size = min(size, uint64(1)<<host-2)
 		}
@@ -72,8 +71,8 @@ func offsetOf(p netip.Prefix, a netip.Addr) (uint64, bool) {
 	return d.Uint64(), true
 }
 
-// lookup returns the addresses for a domain, allocating them if needed.
-// ok is false only when every offset is held by an open connection.
+// allocates if needed; ok is false only when every offset is held by an open
+// connection
 func (p *pool) lookup(domain string) (v4, v6 netip.Addr, ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -114,11 +113,9 @@ func (p *pool) freeOffset() (uint64, bool) {
 	return 0, false
 }
 
-// contains reports whether a is in one of the pools.
 func (p *pool) contains(a netip.Addr) bool { return p.v4.Contains(a) || p.v6.Contains(a) }
 
-// resolve maps a fake address back to its domain and holds the entry
-// until release is called.
+// fake address back to its domain; the entry is held until release
 func (p *pool) resolve(a netip.Addr) (domain string, release func(), ok bool) {
 	off, ok := offsetOf(p.v4, a)
 	if !ok {
@@ -154,14 +151,13 @@ const (
 	rcodeNotImp   = 4
 )
 
-// question is the parsed single question of a query.
 type question struct {
 	name  string
 	qtype uint16
 	end   int // offset just past the question
 }
 
-// parseQuery accepts a standard query with exactly one question.
+// a standard query with exactly one question
 func parseQuery(msg []byte) (question, bool) {
 	if len(msg) < 12 {
 		return question{}, false
@@ -201,12 +197,11 @@ func parseQuery(msg []byte) (question, bool) {
 	return q, true
 }
 
-// answer builds a response to query with the given records, which must
-// all be of the question's type, or with an error rcode.
+// addrs must all be of the type asked for; or pass an error rcode
 func answer(query []byte, q question, rcode uint16, ttl uint32, addrs ...netip.Addr) []byte {
 	resp := make([]byte, 12, q.end+len(addrs)*28)
 	copy(resp, query[:2])
-	flags := uint16(0x8080) | binary.BigEndian.Uint16(query[2:4])&0x0100 | rcode // QR, RA, RD copied
+	flags := uint16(0x8080) | binary.BigEndian.Uint16(query[2:4])&0x0100 | rcode // qr, ra, rd copied
 	binary.BigEndian.PutUint16(resp[2:4], flags)
 	binary.BigEndian.PutUint16(resp[4:6], 1)
 	binary.BigEndian.PutUint16(resp[6:8], uint16(len(addrs)))

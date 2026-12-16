@@ -1,5 +1,4 @@
-// Package config reads the YAML configuration file. The file is the
-// initial state of the API: the same objects in the same shapes.
+// reads the yaml config file: the initial state, in the shapes of the api
 package config
 
 import (
@@ -20,8 +19,8 @@ type File struct {
 	core.State
 }
 
-// Read parses a single YAML document. Unknown fields are errors, at every
-// level including module settings.
+// one yaml document. unknown fields are errors at every level, module settings
+// included
 func Read(r io.Reader) (File, error) {
 	dec := yaml.NewDecoder(r)
 	var doc any

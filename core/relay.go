@@ -14,7 +14,7 @@ import (
 
 var errClosing = errors.New("core is closing")
 
-// handler is the crossloom.Handler given to one inbound.
+// the crossloom.Handler of one inbound
 type handler struct {
 	c   *Core
 	tag string
@@ -27,8 +27,8 @@ func reply(v any, err error) error {
 	return nil
 }
 
-// admit resolves the user and takes a connection slot from it. release
-// must be called when admit returns a nil error.
+// resolves the user and takes a connection slot from it; release it after a
+// nil error
 func (h handler) admit(m *crossloom.Metadata) (*snapshot, *account, error) {
 	m.Inbound, m.User = h.tag, ""
 	s := h.c.live.Load()
@@ -47,7 +47,7 @@ func (h handler) admit(m *crossloom.Metadata) (*snapshot, *account, error) {
 	return s, a, nil
 }
 
-// meter applies a user's limits to a connection's traffic.
+// a user's limits on one connection
 type meter struct {
 	c    *Core
 	a    *account
@@ -105,8 +105,8 @@ func (h handler) HandleTCP(ctx context.Context, in net.Conn, m *crossloom.Metada
 
 var buffers = sync.Pool{New: func() any { return new([32 << 10]byte) }}
 
-// relayTCP copies both directions until both end. The first error ends
-// the connection and is the one reported.
+// copies both ways until both end. the first error ends the connection and is
+// the one reported
 func relayTCP(ctx context.Context, in, out net.Conn, l *leg, mt meter) error {
 	stop := context.AfterFunc(ctx, func() { in.Close(); out.Close() })
 	defer stop()
@@ -134,8 +134,8 @@ func relayTCP(ctx context.Context, in, out net.Conn, l *leg, mt meter) error {
 	return nil
 }
 
-// pipe copies src to dst. At EOF it half-closes dst if dst supports it;
-// otherwise dst stays open until the other direction ends.
+// at eof half-closes dst if it can; otherwise dst stays open until the other
+// direction ends
 func pipe(ctx context.Context, dst, src net.Conn, n *atomic.Uint64, mt meter, down bool) error {
 	buf := buffers.Get().(*[32 << 10]byte)
 	defer buffers.Put(buf)
@@ -151,8 +151,8 @@ func pipe(ctx context.Context, dst, src net.Conn, n *atomic.Uint64, mt meter, do
 				return werr
 			}
 		}
-		// A full buffer means more is waiting: try to let the kernel
-		// move the stream for as long as it keeps flowing.
+		// a full buffer means more is waiting: let the kernel move the
+		// stream while it flows
 		if err == nil && r == len(buf) {
 			var eof bool
 			if eof, err = bulk(ctx, dst, src, n, mt, down); eof {
@@ -171,8 +171,8 @@ func pipe(ctx context.Context, dst, src net.Conn, n *atomic.Uint64, mt meter, do
 	}
 }
 
-// rawTCP returns the kernel socket behind c for reading or writing, or
-// nil if c is not, right now, a plain pass-through to one.
+// the kernel socket behind c, or nil if c is not a plain pass-through to one
+// right now
 func rawTCP(c net.Conn, read bool) *net.TCPConn {
 	for {
 		if t, ok := c.(*net.TCPConn); ok {
@@ -193,8 +193,8 @@ func rawTCP(c net.Conn, read bool) *net.TCPConn {
 	}
 }
 
-// allow returns how many bytes may move before the user's limits must be
-// consulted again, at most max. Zero means the quota is used up.
+// bytes that may move before the limits are checked again, at most max; 0
+// means the quota is used up
 func (m meter) allow(max int, down bool) int {
 	if m.a == nil {
 		return max

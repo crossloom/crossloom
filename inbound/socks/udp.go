@@ -11,13 +11,10 @@ import (
 	"github.com/crossloom/crossloom/pkg/crossloom"
 )
 
-// associate serves UDP ASSOCIATE. The relay socket binds the address the
-// client reached the TCP connection on. Datagrams are accepted only from
-// the IP of the TCP connection. The request's address is used only for its
-// port, and only when it names that IP or no IP (a client behind NAT names
-// an address the server cannot see); otherwise the port of the first
-// datagram is used. Fragmented datagrams (FRAG != 0) are
-// dropped. The association ends when the TCP connection closes.
+// udp associate. the relay socket takes datagrams only from the ip of the
+// tcp connection. the port comes from the request if it names that ip or
+// none, else from the first datagram. fragments are dropped. ends with the
+// tcp connection
 func associate(ctx context.Context, c *net.TCPConn, r *bufio.Reader, expect crossloom.Addr, m *crossloom.Metadata, h crossloom.Handler) {
 	defer c.Close()
 	local := unmap(c.LocalAddr().(*net.TCPAddr).AddrPort()).Addr()
@@ -35,8 +32,8 @@ func associate(ctx context.Context, c *net.TCPConn, r *bufio.Reader, expect cros
 		return
 	}
 	go func() {
-		// Anything read here is a protocol error or the end of the
-		// connection; either ends the association.
+		// anything read here is a protocol error or the end of the
+		// connection; both end the association
 		_, _ = r.ReadByte()
 		u.Close()
 	}()

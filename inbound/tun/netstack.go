@@ -48,8 +48,8 @@ func start(ctx context.Context, dev device, h crossloom.Handler, s settings) (*e
 		st.Close()
 		return nil, fmt.Errorf("create NIC: %v", err)
 	}
-	// Accept packets for any address and answer from any address: every
-	// destination behind the device is handled here.
+	// take packets for any address and answer from any: every destination
+	// behind the device is ours
 	if err := st.SetPromiscuousMode(nicID, true); err != nil {
 		st.Close()
 		return nil, fmt.Errorf("promiscuous mode: %v", err)
@@ -64,16 +64,15 @@ func start(ctx context.Context, dev device, h crossloom.Handler, s settings) (*e
 	})
 	sack := tcpip.TCPSACKEnabled(true)
 	st.SetTransportProtocolOption(tcp.ProtocolNumber, &sack)
-	// RACK loss detection walks every unacknowledged segment on each ACK
-	// and holds parallel connections to a fraction of their speed. The
-	// device loses nothing, so the plain SACK recovery is enough.
+	// rack walks every unacked segment on each ack and holds parallel
+	// connections to a fraction of their speed. the device loses nothing,
+	// so sack recovery is enough
 	rec := tcpip.TCPRecovery(0)
 	st.SetTransportProtocolOption(tcp.ProtocolNumber, &rec)
-	// A closed connection must not linger in TIME-WAIT. The stack drops a
-	// new SYN for a lingering connection, because the forwarder is not a
-	// listener, and the system reuses a source port after a few thousand
-	// connections to one destination. The peer is the local system over
-	// the device, so there are no late segments to wait for.
+	// no time-wait: the forwarder is not a listener, so the stack drops a
+	// new syn for a connection still in time-wait, and the system reuses a
+	// source port after a few thousand connections to one destination. the
+	// peer is the local system, there are no late segments to wait for
 	wait := tcpip.TCPTimeWaitTimeoutOption(0)
 	st.SetTransportProtocolOption(tcp.ProtocolNumber, &wait)
 
@@ -86,10 +85,9 @@ func start(ctx context.Context, dev device, h crossloom.Handler, s settings) (*e
 		e.sniff = durationOf(s.Sniff.Timeout)
 	}
 
-	// The handshake of a forwarded connection is finished only after the
-	// outbound has connected, so a refused destination gets a RST. The
-	// forwarder needs a cap on such pending handshakes; it is set out of
-	// reach on purpose.
+	// the handshake finishes only after the outbound connects, so a
+	// refused destination gets a rst. the forwarder wants a cap on pending
+	// handshakes; it is out of reach on purpose
 	tcpFwd := tcp.NewForwarder(st, 0, math.MaxInt32, func(r *tcp.ForwarderRequest) {
 		e.workers.Go(func() { e.handleTCP(ctx, r, h) })
 	})
@@ -124,16 +122,16 @@ func (e *engine) handleTCP(ctx context.Context, r *tcp.ForwarderRequest, h cross
 	m := &crossloom.Metadata{Source: src, Dest: dst}
 	if e.fake != nil {
 		if dst.IP == e.fakeIP.DNS.Addr() {
-			// DNS over TCP is not answered from the pool; refuse so the
-			// client keeps to UDP.
+			// dns over tcp is not served from the pool: refuse,
+			// and the client stays on udp
 			r.Complete(true)
 			return
 		}
 		if e.fake.contains(dst.IP) {
 			domain, release, ok := e.fake.resolve(dst.IP)
 			if !ok {
-				// The mapping is gone (restart or reuse); the real
-				// destination is unknown.
+				// the mapping is gone (restart or reuse): the
+				// real destination is unknown
 				r.Complete(true)
 				return
 			}
@@ -143,9 +141,9 @@ func (e *engine) handleTCP(ctx context.Context, r *tcp.ForwarderRequest, h cross
 	}
 	c := &tcpConn{req: r}
 	if e.sniff > 0 && m.Dest.Domain == "" {
-		// Sniffing needs the client's first bytes, so the handshake
-		// completes before the outbound connects; a refused destination
-		// then sees its connection closed instead of reset.
+		// sniffing needs the first bytes from the client, so the
+		// handshake completes before the outbound connects; a refused
+		// destination then sees a close, not a reset
 		if err := c.Reply(nil); err != nil {
 			return
 		}
@@ -159,8 +157,8 @@ func (e *engine) handleTCP(ctx context.Context, r *tcp.ForwarderRequest, h cross
 	h.HandleTCP(ctx, c, m)
 }
 
-// sniffedConn is an established connection; the core's reply only
-// matters as a failure, which closes it.
+// already established: the reply from the core matters only as a failure,
+// which closes it
 type sniffedConn struct{ *replayConn }
 
 func (c *sniffedConn) Reply(err error) error {
@@ -170,8 +168,8 @@ func (c *sniffedConn) Reply(err error) error {
 	return nil
 }
 
-// tcpConn completes the handshake when the core replies. The core does
-// not touch the connection before that.
+// completes the handshake when the core replies; the core does not touch it
+// before that
 type tcpConn struct {
 	*gonet.TCPConn
 	req  *tcp.ForwarderRequest
@@ -240,8 +238,8 @@ func (e *engine) handleUDP(ctx context.Context, r *udp.ForwarderRequest, h cross
 	return true
 }
 
-// serveDNS answers A and AAAA queries from the pool. Other queries go to
-// the upstream through the core, or are answered NOTIMP without one.
+// a and aaaa come from the pool; the rest goes upstream through the core, or
+// gets notimp without one
 func (e *engine) serveDNS(ctx context.Context, c *udpConn, m *crossloom.Metadata, h crossloom.Handler) {
 	d := &dnsConn{udpConn: c, e: e, upstream: e.fakeIP.Upstream.IsValid()}
 	if d.upstream {
@@ -259,7 +257,6 @@ func (e *engine) serveDNS(ctx context.Context, c *udpConn, m *crossloom.Metadata
 	}
 }
 
-// dnsConn answers what it can itself and passes the rest on.
 type dnsConn struct {
 	*udpConn
 	e        *engine
@@ -304,7 +301,7 @@ func (d *dnsConn) ReadPacket(p []byte) (int, crossloom.Addr, error) {
 	}
 }
 
-// udpConn is one flow: a fixed source and destination.
+// one flow: fixed source and destination
 type udpConn struct {
 	conn    *gonet.UDPConn
 	dest    crossloom.Addr
@@ -325,8 +322,8 @@ func (c *udpConn) ReadPacket(p []byte) (int, crossloom.Addr, error) {
 	return n, c.dest, nil
 }
 
-// WritePacket sends p back to the flow's source. The flow has a single
-// peer, so replies always appear to come from the original destination.
+// the flow has a single peer, so replies always look like they come from the
+// original destination
 func (c *udpConn) WritePacket(p []byte, _ crossloom.Addr) (int, error) {
 	return c.conn.Write(p)
 }

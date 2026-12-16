@@ -11,18 +11,17 @@ import (
 )
 
 const (
-	// bulkChunk is how much one splice call may move. Counters, rate
-	// limits and quotas are applied between chunks.
+	// the most one splice call moves; counters, rate limits and quotas
+	// apply between chunks
 	bulkChunk = 1 << 20
-	// bulkWait is how long a chunk waits for more input before the
-	// connection goes back to ordinary copying. It keeps counters current
-	// on a stream that pauses.
+	// how long a chunk waits for input before going back to plain copying,
+	// so counters stay current on a stream that pauses
 	bulkWait = 50 * time.Millisecond
 )
 
-// bulk moves src to dst with splice(2) when both are kernel TCP sockets,
-// so the data never enters user space. It returns when the stream ends
-// (eof), pauses or fails; (false, nil) hands the stream back to pipe.
+// splice(2) between two kernel tcp sockets: the data never enters user space.
+// returns at eof, on a pause or on failure; (false, nil) hands the stream back
+// to pipe
 func bulk(ctx context.Context, dst, src net.Conn, n *atomic.Uint64, mt meter, down bool) (eof bool, err error) {
 	d, s := rawTCP(dst, false), rawTCP(src, true)
 	if d == nil || s == nil {

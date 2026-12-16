@@ -1,10 +1,7 @@
-// Package http implements an HTTP/1.1 proxy (RFC 9110, RFC 9112):
-// CONNECT tunnels and forwarding of requests in absolute-form, including
-// protocol upgrades such as WebSocket. Every upstream connection, tunnel
-// or forwarded, goes through the core as a TCP connection.
-//
-// Closing the inbound closes the listener and forwarded connections;
-// tunnels already handed to the core continue.
+// http/1.1 proxy (rfc 9110, rfc 9112): connect tunnels and absolute-form
+// forwarding, upgrades included. every upstream connection goes through the
+// core as tcp. closing ends the listener and forwarded connections; tunnels
+// already in the core go on
 package http
 
 import (
@@ -30,10 +27,9 @@ func init() { crossloom.RegisterInbound("http", New) }
 
 type settings struct {
 	Listen string `json:"listen"`
-	// HandshakeTimeout bounds reading request headers. Zero waits forever.
+	// bounds reading request headers; 0 waits forever
 	HandshakeTimeout crossloom.Duration `json:"handshake_timeout"`
-	// Auth requires Basic credentials in Proxy-Authorization and uses the
-	// password as the user key.
+	// require basic proxy-authorization; the password is the user key
 	Auth bool `json:"auth"`
 }
 
@@ -47,8 +43,8 @@ type inbound struct {
 	wg    sync.WaitGroup
 }
 
-// client is one accepted connection with its own pool of upstream
-// connections, so requests of different clients never share one.
+// one accepted connection with its own upstream pool: clients never share an
+// upstream connection
 type client struct {
 	src netip.AddrPort
 	tr  *http.Transport
@@ -59,7 +55,7 @@ type (
 	requestKey struct{}
 )
 
-// request carries what a dial needs from the request that caused it.
+// what a dial needs from the request that caused it
 type request struct {
 	src netip.AddrPort
 	key string
@@ -85,7 +81,8 @@ func (in *inbound) Start(ctx context.Context, h crossloom.Handler) error {
 	}
 	in.ctx, in.h = ctx, h
 	in.proxy = &httputil.ReverseProxy{
-		// RFC 9110 7.6.3: a proxy adds itself to Via in both directions.
+		// rfc 9110 7.6.3: a proxy adds itself to via in both
+		// directions
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.Header.Add("Via", "1.1 crossloom")
 		},
@@ -137,8 +134,7 @@ func (in *inbound) Close() error {
 	return err
 }
 
-// roundTripper sends each request through the pool of the client
-// connection it came on.
+// sends a request through the pool of the client connection it came on
 type roundTripper struct{}
 
 func (roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -162,7 +158,7 @@ func (in *inbound) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		in.connect(w, r, key)
 		return
 	}
-	// A request to a proxy carries its target in absolute-form.
+	// a proxy request carries its target in absolute-form
 	if !r.URL.IsAbs() || r.URL.Scheme != "http" || r.URL.Host == "" {
 		writeStatus(w, http.StatusBadRequest)
 		return
@@ -172,8 +168,7 @@ func (in *inbound) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	in.proxy.ServeHTTP(w, r.WithContext(ctx))
 }
 
-// credentials reads Basic credentials from Proxy-Authorization and
-// returns the password.
+// the password from basic proxy-authorization
 func credentials(r *http.Request) (string, bool) {
 	scheme, value, ok := strings.Cut(r.Header.Get("Proxy-Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Basic") {
@@ -184,8 +179,8 @@ func credentials(r *http.Request) (string, bool) {
 	return pass, ok && pass != ""
 }
 
-// dial opens an upstream connection through the core. It returns once the
-// core has connected the outbound or failed.
+// an upstream connection through the core; returns once the outbound connected
+// or failed
 func (in *inbound) dial(ctx context.Context, _, addr string) (net.Conn, error) {
 	dest, err := crossloom.ParseAddr(addr)
 	if err != nil {
@@ -195,8 +190,8 @@ func (in *inbound) dial(ctx context.Context, _, addr string) (net.Conn, error) {
 	near, far := net.Pipe()
 	result := make(chan error, 1)
 	m := &crossloom.Metadata{Source: req.src, Dest: dest, Key: req.key}
-	// The connection outlives the request that opened it, so it runs
-	// under the inbound's context.
+	// the connection outlives the request that opened it: it runs under
+	// the context of the inbound
 	go in.h.HandleTCP(in.ctx, &pipeConn{Conn: far, result: result}, m)
 	select {
 	case err := <-result:
@@ -223,8 +218,7 @@ func (c *pipeConn) Reply(err error) error {
 }
 
 func (in *inbound) connect(w http.ResponseWriter, r *http.Request, key string) {
-	// RFC 9110 9.3.6: the target is authority-form and the request has
-	// no content.
+	// rfc 9110 9.3.6: authority-form target, no content
 	dest, err := crossloom.ParseAddr(r.Host)
 	if err != nil || r.ContentLength > 0 || len(r.TransferEncoding) != 0 {
 		writeStatus(w, http.StatusBadRequest)
@@ -241,8 +235,8 @@ func (in *inbound) connect(w http.ResponseWriter, r *http.Request, key string) {
 	in.h.HandleTCP(in.ctx, &tunnel{TCPConn: c.(*net.TCPConn), r: rw.Reader}, m)
 }
 
-// tunnel is a hijacked CONNECT connection. Bytes the client sent after
-// the request may already sit in r.
+// a hijacked connect connection; r may hold bytes the client sent after the
+// request
 type tunnel struct {
 	*net.TCPConn
 	r *bufio.Reader

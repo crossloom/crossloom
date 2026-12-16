@@ -1,7 +1,6 @@
-// Package mock is the reference transport: a plain TCP connection with no
-// encryption and no disguise. It exists to run and debug the core and to
-// show what a transport has to provide; do not expose it to a network you
-// do not control.
+// reference transport: plain tcp, no encryption, no disguise. for running and
+// debugging the core and as a template; keep it off networks you do not
+// control
 package mock
 
 import (

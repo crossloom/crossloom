@@ -1,9 +1,6 @@
-// Package crossloom is the server side of the crossloom protocol: it
-// accepts streams from a transport, reads one request from each and hands
-// the connection to the core.
-//
-// Closing the inbound stops accepting; connections already handed to the
-// core continue.
+// server side of the protocol: takes streams from a transport, reads one
+// request from each and hands the connection to the core. closing stops
+// accepting; connections already in the core go on
 package crossloom
 
 import (
@@ -24,8 +21,7 @@ func init() { crossloom.RegisterInbound("crossloom", New) }
 
 type settings struct {
 	Transport crossloom.Spec `json:"transport"`
-	// RequestTimeout bounds how long a stream may take to send its
-	// request. Zero waits forever.
+	// how long a stream has to send its request; 0 waits forever
 	RequestTimeout crossloom.Duration `json:"request_timeout"`
 }
 
@@ -62,8 +58,8 @@ func (in *inbound) Start(ctx context.Context, h crossloom.Handler) error {
 				if errors.Is(err, net.ErrClosed) {
 					return
 				}
-				// Accept failures such as EMFILE repeat at once; pause
-				// instead of spinning.
+				// accept errors like EMFILE repeat at once:
+				// pause, do not spin
 				time.Sleep(50 * time.Millisecond)
 				continue
 			}

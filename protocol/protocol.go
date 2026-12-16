@@ -1,18 +1,13 @@
-// Package protocol implements the crossloom wire format.
-//
-// Every connection is one stream and carries everything needed to handle
-// it; nothing is shared between streams.
+// crossloom wire format. a stream carries one request and shares nothing
+// with other streams. integers are big-endian.
 //
 //	request  = version:u8 key-length:u8 key command:u8 address
 //	response = status:u8
 //	address  = type:u8 [ip | length:u8 domain] [port:u16]
 //
-// After a TCP request both directions carry raw bytes. After a UDP request
-// both directions carry frames:
+// tcp: raw bytes both ways after the response. udp: frames both ways:
 //
 //	frame = length:u16 address payload   (length covers address and payload)
-//
-// Integers are big-endian.
 package protocol
 
 import (
@@ -31,13 +26,12 @@ import (
 
 const Version = 1
 
-// Commands.
 const (
 	CommandTCP = 1
 	CommandUDP = 2
 )
 
-// Address types. AddrNone has no address and no port bytes.
+// AddrNone has no address and no port bytes
 const (
 	AddrNone   = 0
 	AddrIPv4   = 1
@@ -45,7 +39,6 @@ const (
 	AddrIPv6   = 4
 )
 
-// Statuses.
 const (
 	StatusOK           = 0
 	StatusUnauthorized = 1
@@ -59,7 +52,7 @@ const (
 
 var ErrMalformed = errors.New("protocol: malformed message")
 
-// AppendAddr appends the encoding of a. The zero Addr encodes as AddrNone.
+// the zero Addr encodes as AddrNone
 func AppendAddr(b []byte, a crossloom.Addr) ([]byte, error) {
 	switch {
 	case a == crossloom.Addr{}:
@@ -85,7 +78,6 @@ func AppendAddr(b []byte, a crossloom.Addr) ([]byte, error) {
 	return binary.BigEndian.AppendUint16(b, a.Port), nil
 }
 
-// ReadAddr reads one address from r.
 func ReadAddr(r io.Reader) (crossloom.Addr, error) {
 	var t [1]byte
 	if _, err := io.ReadFull(r, t[:]); err != nil {
@@ -118,7 +110,7 @@ func ReadAddr(r io.Reader) (crossloom.Addr, error) {
 	return decodeAddr(typ, b)
 }
 
-// ParseAddr decodes one address from the start of b and returns the rest.
+// decodes from the start of b and returns the rest
 func ParseAddr(b []byte) (crossloom.Addr, []byte, error) {
 	if len(b) == 0 {
 		return crossloom.Addr{}, nil, fmt.Errorf("%w: missing address", ErrMalformed)
@@ -168,7 +160,6 @@ func decodeAddr(typ byte, b []byte) (crossloom.Addr, error) {
 	return a, nil
 }
 
-// Request is the first message of a stream.
 type Request struct {
 	Key     string
 	Command byte
@@ -197,7 +188,7 @@ func (q Request) Append(b []byte) ([]byte, error) {
 	return AppendAddr(b, q.Addr)
 }
 
-// ReadRequest reads a request without reading past it.
+// never reads past the request
 func ReadRequest(r io.Reader) (Request, error) {
 	var h [2]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
@@ -229,10 +220,9 @@ func ReadRequest(r io.Reader) (Request, error) {
 	return q, nil
 }
 
-// MaxFrame is the largest UDP frame body.
+// largest udp frame body
 const MaxFrame = 65535
 
-// AppendFrame appends a UDP frame.
 func AppendFrame(b []byte, a crossloom.Addr, payload []byte) ([]byte, error) {
 	if !a.IsValid() {
 		return nil, fmt.Errorf("%w: frame address %v", ErrMalformed, a)
@@ -250,8 +240,7 @@ func AppendFrame(b []byte, a crossloom.Addr, payload []byte) ([]byte, error) {
 	return append(b, payload...), nil
 }
 
-// ReadFrame reads one UDP frame into buf, which must hold MaxFrame bytes,
-// and returns the address and the payload, which aliases buf.
+// buf must hold MaxFrame bytes; the payload aliases it
 func ReadFrame(r io.Reader, buf []byte) (crossloom.Addr, []byte, error) {
 	var h [2]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
@@ -278,7 +267,6 @@ func unexpected(err error) error {
 	return err
 }
 
-// StatusOf maps the result of opening a connection to a status.
 func StatusOf(err error) byte {
 	var ne net.Error
 	var dns *net.DNSError
@@ -302,8 +290,8 @@ func StatusOf(err error) byte {
 	return StatusFailure
 }
 
-// StatusError is a nonzero status received from the peer. It matches the
-// errors StatusOf maps to it, so errors.Is works across a hop.
+// nonzero status from the peer. it matches the errors StatusOf maps to it, so
+// errors.Is works across a hop
 type StatusError byte
 
 func (e StatusError) Error() string {
@@ -342,7 +330,7 @@ func (e StatusError) Is(target error) bool {
 	return false
 }
 
-// ReadStatus reads a status and returns nil for StatusOK.
+// nil for StatusOK
 func ReadStatus(r io.Reader) error {
 	var s [1]byte
 	if _, err := io.ReadFull(r, s[:]); err != nil {

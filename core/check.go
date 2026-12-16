@@ -7,8 +7,8 @@ import (
 	"github.com/crossloom/crossloom/pkg/crossloom"
 )
 
-// Check validates a state without starting anything: modules are built
-// and closed again, so no socket is opened and no device is created.
+// builds every module and closes it again: no socket is opened, no device
+// created
 func Check(s State) error {
 	names, keys := map[string]bool{}, map[string]bool{}
 	for i, u := range s.Users {

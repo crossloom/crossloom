@@ -23,7 +23,7 @@ func socketControl(s settings) (func(string, string, syscall.RawConn) error, err
 		}
 		cerr := raw.Control(func(fd uintptr) {
 			if strings.HasSuffix(network, "6") {
-				// Also covers IPv4 on a dual-stack socket.
+				// also covers ipv4 on a dual-stack socket
 				err = unix.SetsockoptInt(int(fd), unix.IPPROTO_IPV6, unix.IPV6_BOUND_IF, iface.Index)
 				return
 			}

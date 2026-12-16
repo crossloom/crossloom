@@ -1,10 +1,6 @@
-// Package socks implements a SOCKS server on one port: SOCKS5 (RFC 1928)
-// with CONNECT and UDP ASSOCIATE, username/password authentication
-// (RFC 1929), and SOCKS4 and SOCKS4a with CONNECT. BIND is answered with
-// "command not supported" in SOCKS5 and "rejected" in SOCKS4.
-//
-// Closing the inbound stops accepting; connections already handed to the
-// core continue.
+// socks server on one port: socks5 (rfc 1928) connect and udp associate,
+// user/pass auth (rfc 1929), socks4 and socks4a connect. bind is refused.
+// closing stops accepting; connections already in the core go on
 package socks
 
 import (
@@ -49,12 +45,10 @@ const (
 
 type settings struct {
 	Listen string `json:"listen"`
-	// HandshakeTimeout bounds the negotiation and request. Zero waits
-	// forever.
+	// bounds negotiation and request; 0 waits forever
 	HandshakeTimeout crossloom.Duration `json:"handshake_timeout"`
-	// Auth requires credentials and uses them as the user key: the
-	// password in SOCKS5, the user ID in SOCKS4. Without it no credentials
-	// are asked for and SOCKS4 user IDs are ignored.
+	// require credentials and use them as the user key: the socks5
+	// password, the socks4 user id
 	Auth bool `json:"auth"`
 }
 
@@ -147,8 +141,7 @@ func unmap(ap netip.AddrPort) netip.AddrPort {
 	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
 }
 
-// handshake5 negotiates a method and reads the request, after the
-// version byte. It answers errors itself.
+// after the version byte; answers errors itself
 func (in *inbound) handshake5(c net.Conn, r *bufio.Reader, m *crossloom.Metadata) (byte, error) {
 	n, err := r.ReadByte()
 	if err != nil {
@@ -203,9 +196,8 @@ func (in *inbound) handshake5(c net.Conn, r *bufio.Reader, m *crossloom.Metadata
 	return req[1], nil
 }
 
-// userPass runs RFC 1929 and returns the password. Whether the password
-// is a known key is decided by the core; the sub-negotiation itself
-// always succeeds once it is well formed.
+// rfc 1929; returns the password. it succeeds whenever it is well formed:
+// whether the key is known is for the core
 func userPass(c net.Conn, r *bufio.Reader) (string, error) {
 	var b [2]byte
 	if _, err := io.ReadFull(r, b[:]); err != nil {
@@ -240,7 +232,6 @@ const (
 	rep4Rejected = 91
 )
 
-// handshake4 reads a SOCKS4 or SOCKS4a request after the version byte.
 func (in *inbound) handshake4(c net.Conn, r *bufio.Reader, m *crossloom.Metadata) (byte, error) {
 	var b [7]byte
 	if _, err := io.ReadFull(r, b[:]); err != nil {
@@ -253,7 +244,7 @@ func (in *inbound) handshake4(c net.Conn, r *bufio.Reader, m *crossloom.Metadata
 		return 0, err
 	}
 	dest := crossloom.Addr{IP: ip, Port: port}
-	// SOCKS4a: 0.0.0.x with x != 0 means a domain follows.
+	// socks4a: 0.0.0.x with x != 0 means a domain follows
 	if b[3] == 0 && b[4] == 0 && b[5] == 0 && b[6] != 0 {
 		domain, err := readNul(r)
 		if err != nil {
@@ -321,8 +312,7 @@ func readAddr(r io.Reader) (crossloom.Addr, error) {
 	return decodeAddr(atyp, b), nil
 }
 
-// decodeAddr builds an address; port 0 gives an address with no port,
-// which only UDP ASSOCIATE accepts.
+// port 0 gives an address with no port, which only udp associate accepts
 func decodeAddr(atyp byte, b []byte) crossloom.Addr {
 	host, port := b[:len(b)-2], binary.BigEndian.Uint16(b[len(b)-2:])
 	a := crossloom.Addr{Port: port}
@@ -379,9 +369,8 @@ func replyCode(err error) byte {
 	return repFailure
 }
 
-// conn is a CONNECT stream. The reply carries no bound address because the
-// outbound's local address is not known here; RFC 1928 leaves its meaning
-// to the server.
+// the reply carries no bound address: the local address of the outbound is not
+// known here, and rfc 1928 leaves its meaning to the server
 type conn struct {
 	*net.TCPConn
 	r *bufio.Reader
@@ -400,7 +389,7 @@ func (c *conn) UnwrapWrite() net.Conn { return c.TCPConn }
 
 func (c *conn) Reply(err error) error { return writeReply(c.TCPConn, replyCode(err), netip.AddrPort{}) }
 
-// conn4 is a SOCKS4 CONNECT stream. SOCKS4 has a single failure code.
+// socks4 has a single failure code
 type conn4 struct{ conn }
 
 func (c *conn4) Reply(err error) error {

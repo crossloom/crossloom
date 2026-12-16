@@ -13,7 +13,7 @@ import (
 const (
 	canCreate = true
 	canOpenFD = false
-	// ringCapacity is the size of each Wintun ring buffer.
+	// size of each wintun ring
 	ringCapacity = 8 << 20
 )
 
@@ -32,8 +32,7 @@ var (
 
 func openFD(int) (device, error) { return nil, errors.ErrUnsupported }
 
-// create makes a Wintun adapter with the given name. wintun.dll must be
-// next to the binary or on the DLL search path.
+// wintun.dll must be next to the binary or on the dll search path
 func create(name string, _ uint32) (device, string, error) {
 	if err := wintun.Load(); err != nil {
 		return nil, "", fmt.Errorf("load wintun.dll: %w", err)
@@ -123,6 +122,6 @@ func (d *wintunDevice) Close() error {
 	return windows.CloseHandle(d.closedEvt)
 }
 
-// bytesAt turns memory owned by wintun.dll into a pointer. The memory is
-// outside the Go heap and stays valid until it is released or sent.
+// memory owned by wintun.dll: outside the go heap, valid until released or
+// sent
 func bytesAt(p uintptr) *byte { return (*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&p))) }

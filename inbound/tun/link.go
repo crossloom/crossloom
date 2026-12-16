@@ -9,17 +9,15 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/stack"
 )
 
-// maxOffload is the largest TCP packet the stack hands to a device with
-// offload: the largest IP packet less the room for the longest IP header.
+// largest tcp packet for a device with offload: the largest ip packet less the
+// longest ip header
 const maxOffload = 1<<16 - 1 - header.IPv4MaximumHeaderSize
 
-// queue is how many packets wait for the device. A sender whose packet
-// does not fit waits too, so a slow device holds the stack back and
-// nothing is dropped.
+// packets waiting for the device. senders wait when it is full, so a slow
+// device holds the stack back and nothing is dropped
 const queue = 1024
 
-// link joins the stack to the device: one goroutine reads the device and
-// one writes it.
+// joins the stack to the device: one goroutine reads it, one writes it
 type link struct {
 	dev  device
 	off  offloader // nil without offload
@@ -37,8 +35,7 @@ func newLink(dev device, mtu uint32) *link {
 	return l
 }
 
-// read passes packets from the device to the stack until the device
-// fails or is closed.
+// device to stack, until the device fails or closes
 func (l *link) read() {
 	buf := make([]byte, 1<<16)
 	for {
@@ -69,7 +66,7 @@ func (l *link) read() {
 	}
 }
 
-// write passes packets from the stack to the device until stop.
+// stack to device, until stop
 func (l *link) write() {
 	for {
 		select {
@@ -89,7 +86,7 @@ func (l *link) write() {
 	}
 }
 
-// stop ends write and releases the senders waiting for it.
+// ends write and frees the senders waiting on it
 func (l *link) stop() { close(l.done) }
 
 func (l *link) WritePackets(pkts stack.PacketBufferList) (int, tcpip.Error) {
@@ -138,9 +135,8 @@ func (l *link) IsAttached() bool {
 	return l.disp != nil
 }
 
-// Capabilities reports that received checksums need no verification:
-// packets come straight from the local system, nothing on the way could
-// have damaged them, and with offload they are not even filled in.
+// no checksum verification on receive: packets come straight from the local
+// system, and with offload the checksums are not even filled in
 func (l *link) Capabilities() stack.LinkEndpointCapabilities {
 	return stack.CapabilityRXChecksumOffload
 }

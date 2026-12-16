@@ -1,6 +1,5 @@
-// Package core connects inbounds to outbounds through explicit routes and
-// keeps track of the connections it carries. It has no policy of its own:
-// everything it does is set through State or the methods below.
+// connects inbounds to outbounds through routes and tracks the connections. no
+// policy of its own
 package core
 
 import (
@@ -16,9 +15,8 @@ import (
 )
 
 var (
-	// ErrNotFound means the named object does not exist.
 	ErrNotFound = errors.New("not found")
-	// ErrConflict means the change would leave the state inconsistent.
+	// the change would leave the state inconsistent
 	ErrConflict = errors.New("conflict")
 )
 
@@ -32,7 +30,7 @@ type inbound struct {
 	inst crossloom.Inbound
 }
 
-// snapshot is the read-only view used on the connection path.
+// read-only view for the connection path
 type snapshot struct {
 	keys      map[string]*account // key -> account
 	users     map[string]*account // user name -> account
@@ -67,8 +65,7 @@ func (s *snapshot) clone() *snapshot {
 	}
 }
 
-// Apply loads a full state into an empty core. Users, outbounds and routes
-// are set before any inbound starts. Duplicate names and tags are errors.
+// loads a full state into an empty core; inbounds start last
 func (c *Core) Apply(s State) error {
 	seen := map[string]bool{}
 	for i, u := range s.Users {
@@ -104,7 +101,6 @@ func (c *Core) Apply(s State) error {
 	return nil
 }
 
-// Snapshot returns the current state.
 func (c *Core) Snapshot() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -112,7 +108,6 @@ func (c *Core) Snapshot() State {
 	return State{Users: usersOf(s), Inbounds: c.inboundsLocked(), Outbounds: outboundsOf(s), Routes: slices.Clone(s.routes)}
 }
 
-// Close stops all inbounds, ends all connections and closes all outbounds.
 func (c *Core) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -146,8 +141,7 @@ func (c *Core) Outbounds() []Module {
 	return outboundsOf(c.live.Load())
 }
 
-// PutOutbound creates or replaces an outbound. A replaced outbound is
-// closed; connections it already opened continue.
+// a replaced outbound is closed; connections it opened go on
 func (c *Core) PutOutbound(m Module) error {
 	if m.Tag == "" {
 		return errors.New("outbound tag is required")
@@ -168,7 +162,7 @@ func (c *Core) PutOutbound(m Module) error {
 	return nil
 }
 
-// DeleteOutbound removes and closes an outbound that no route uses.
+// fails while a route uses it
 func (c *Core) DeleteOutbound(tag string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -192,9 +186,7 @@ func (c *Core) Routes() []Rule {
 	return slices.Clone(c.live.Load().routes)
 }
 
-// PutRoutes replaces the route list. Every route must name an existing
-// outbound. New routes apply to new connections and to later UDP packets
-// of existing associations.
+// new routes apply to new connections and to later udp packets of open ones
 func (c *Core) PutRoutes(routes []Rule) error {
 	rules, err := compileRules(routes)
 	if err != nil {
@@ -230,9 +222,8 @@ func (c *Core) inboundsLocked() []Module {
 	return out
 }
 
-// PutInbound creates or replaces an inbound. A replaced inbound is closed
-// before the new one starts, so both may use the same address; if the new
-// one fails to start, the tag is left without an inbound.
+// the old inbound closes before the new one starts, so they can share an
+// address. if the new one fails to start, the tag is left empty
 func (c *Core) PutInbound(m Module) error {
 	if m.Tag == "" {
 		return errors.New("inbound tag is required")
@@ -258,7 +249,6 @@ func (c *Core) PutInbound(m Module) error {
 	return nil
 }
 
-// DeleteInbound stops an inbound.
 func (c *Core) DeleteInbound(tag string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

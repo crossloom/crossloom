@@ -1,5 +1,4 @@
-// Package api serves the control API: JSON over HTTP, one resource per
-// path, the same shapes as the configuration file.
+// control api: json over http, the same shapes as the config file
 package api
 
 import (
@@ -20,11 +19,10 @@ import (
 	"github.com/crossloom/crossloom/pkg/crossloom"
 )
 
-// Config selects where the API listens and how it authenticates.
 type Config struct {
-	// Listen is host:port for TCP or unix:/path for a Unix socket.
+	// host:port, or unix:/path
 	Listen string `json:"listen"`
-	// Token, if set, must be sent as "Authorization: Bearer <token>".
+	// if set, required as "Authorization: Bearer <token>"
 	Token string `json:"token,omitempty"`
 }
 
@@ -33,7 +31,7 @@ type Server struct {
 	ln  net.Listener
 }
 
-// Start binds the API and serves it in the background.
+// binds and serves in the background
 func Start(cfg Config, c *core.Core) (*Server, error) {
 	ln, err := listen(cfg.Listen)
 	if err != nil {
@@ -59,10 +57,10 @@ func listen(addr string) (net.Listener, error) {
 
 func (s *Server) Addr() net.Addr { return s.ln.Addr() }
 
-// Close stops the server, including event streams.
+// also ends event streams
 func (s *Server) Close() error { return s.srv.Close() }
 
-// Handler returns the API routes. An empty token disables authentication.
+// an empty token disables authentication
 func Handler(c *core.Core, token string) http.Handler {
 	mux := http.NewServeMux()
 	h := handlers{c}
@@ -86,7 +84,7 @@ func Handler(c *core.Core, token string) http.Handler {
 	mux.HandleFunc("DELETE /v1/connections", h.closeConnections)
 	mux.HandleFunc("GET /v1/stats", h.stats)
 	mux.HandleFunc("GET /v1/events", h.events)
-	// Go runtime profiles, for go tool pprof.
+	// for go tool pprof
 	mux.HandleFunc("GET /debug/pprof/", pprof.Index)
 	mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
 	mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
@@ -117,8 +115,7 @@ func writeError(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
 
-// done answers a change: 204 on success, otherwise an error whose status
-// follows the core error kind.
+// 204 on success, else an error with the status of its kind
 func done(w http.ResponseWriter, err error) {
 	switch {
 	case err == nil:
@@ -132,8 +129,7 @@ func done(w http.ResponseWriter, err error) {
 	}
 }
 
-// decode reads a JSON body strictly: unknown fields and trailing data are
-// errors.
+// strict: unknown fields and trailing data are errors
 func decode(r *http.Request, v any) error {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -163,8 +159,6 @@ func (h handlers) users(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, h.c.Users())
 }
 
-// putState changes the running state into the body, touching only what
-// differs.
 func (h handlers) putState(w http.ResponseWriter, r *http.Request) {
 	var s core.State
 	if err := decode(r, &s); err != nil {
@@ -183,7 +177,7 @@ func (h handlers) user(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, u)
 }
 
-// putUser takes a user without the name, which comes from the path.
+// the name comes from the path
 func (h handlers) putUser(w http.ResponseWriter, r *http.Request) {
 	var u core.User
 	if err := decode(r, &u); err != nil {
@@ -306,8 +300,8 @@ func (h handlers) closeConnections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if f == (core.Filter{}) && !r.URL.Query().Has("all") {
-		// An empty filter would match every connection; require it to be
-		// spelled out.
+		// an empty filter would close everything; make the caller say
+		// so
 		done(w, errors.New("give id, user, inbound or outbound; to close everything use ?all"))
 		return
 	}
@@ -318,8 +312,7 @@ func (h handlers) stats(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, h.c.Stats())
 }
 
-// events streams newline-delimited JSON events until the client
-// disconnects.
+// ndjson until the client disconnects
 func (h handlers) events(w http.ResponseWriter, r *http.Request) {
 	sub := h.c.Subscribe()
 	defer sub.Close()
