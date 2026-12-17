@@ -23,7 +23,7 @@ jobs:
       - run: GOOS=windows go vet -tags with_tun ./...
       - name: default build has no tun
         run: |
-          go tool mage -d build
+          go tool mage
           if bin/crossloom modules | grep -qw tun; then
             echo 'the default binary registered the tun inbound' >&2
             exit 1
@@ -34,5 +34,5 @@ jobs:
           fi
       - name: tun build
         run: |
-          TAGS=with_tun go tool mage -d build
+          go tool mage tun
           bin/crossloom modules | grep -w tun

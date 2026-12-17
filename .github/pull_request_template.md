@@ -10,5 +10,5 @@ problem solved or design reason.
 
 - `go vet ./...`
 - `go vet -tags with_tun ./...`
-- `go tool mage -d build`
+- `go tool mage`
 - runtime checks performed (os, arch, clients used)

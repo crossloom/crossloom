@@ -6,24 +6,16 @@
 
 </div>
 
-## install
+## what
 
-requires go 1.27 or newer:
+a proxy core. tcp and udp come in through inbounds (socks, http, tun, crossloom), go through an ordered list of routes and leave through outbounds (direct, block, crossloom). between a client and a server the crossloom protocol runs over a pluggable transport. users, routes and connections are managed through a json api. build and configuration are in [man](man)
 
-```sh
-go tool mage -d build
-TAGS=with_tun go tool mage -d build
-```
+## road
 
-## usage
-
-```sh
-./bin/crossloom keygen
-./bin/crossloom check config.yaml
-./bin/crossloom run config.yaml
-```
-
-see [man](man) for more
+- real transports: cronet, webrtc audio
+- datagrams in transports, so udp stops riding the stream
+- own tun stack instead of gvisor
+- kernel driver
 
 ## license
 

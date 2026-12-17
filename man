@@ -374,9 +374,10 @@ signals
 
 build
        requires go 1.27+.
-              go tool mage -d build                    -> bin/crossloom
-              TAGS=with_tun go tool mage -d build      -> with tun
-              go build -tags with_tun ./cmd/crossloom
+              go tool mage            bin/crossloom
+              go tool mage tun        bin/crossloom with tun
+       TAGS adds build tags to either, comma separated. plain go build
+       works too: go build -tags with_tun ./cmd/crossloom.
 
        a module is a package that registers itself in init(); add a
        blank import to cmd/crossloom, behind a build tag if it is optional.
