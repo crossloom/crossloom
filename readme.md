@@ -8,14 +8,15 @@
 
 ## what
 
-a proxy core. tcp and udp come in through inbounds (socks, http, tun, crossloom), go through an ordered list of routes and leave through outbounds (direct, block, crossloom). between a client and a server the crossloom protocol runs over a pluggable transport. users, routes and connections are managed through a json api. build and configuration are in [man](man)
+modern modular proxy protocol with explicit, easy configuration, a flexible api and many different transports. details in [man](man)
 
 ## road
 
-- real transports: cronet, webrtc audio
-- datagrams in transports, so udp stops riding the stream
-- own tun stack instead of gvisor
-- kernel driver
+- [x] base
+- [ ] own virtual stack instead of gvisor
+- [ ] optimize further
+- [ ] write transports
+- [ ] port to netbsd, opensolaris, freebsd, haiku
 
 ## license
 
