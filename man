@@ -1,7 +1,7 @@
 crossloom(1)                general commands manual                crossloom(1)
 
 name
-       crossloom - modular tcp and udp proxy core
+       crossloom - modular proxy protocol
 
 synopsis
        crossloom run <file>
@@ -10,26 +10,20 @@ synopsis
        crossloom modules
 
 description
-       crossloom moves tcp streams and udp packets from inbounds to
-       outbounds. a connection takes the first route that matches it and
-       is rejected if none does. there are no default routes, limits or
-       filters.
+       crossloom takes tcp and udp from inbounds, matches each connection
+       against an ordered list of routes and sends it to the outbound of
+       the first match. no match rejects it.
 
-       a server runs a crossloom inbound, a client runs a crossloom
-       outbound, and a transport carries the bytes between them. both ends
-       are the same binary.
-
-       optional modules are linked in with build tags; "crossloom modules"
-       lists what a binary has.
+       the crossloom inbound and outbound connect a client to a server
+       over a transport. optional modules are linked in with build tags.
 
 commands
        run <file>
-              load the file, start everything in it and serve until sigint
-              or sigterm.
+              start everything in the file and serve until sigint or
+              sigterm.
 
        check <file>
-              parse the file and build every module without starting it. no
-              socket is opened and no device is created.
+              parse the file and build every module without starting it.
 
        keygen print a random 32-byte key in unpadded base64url.
 
@@ -37,8 +31,7 @@ commands
               list the inbound, outbound and transport types in this binary.
 
 protocol
-       each stream carries one request. there is no session state: any
-       stream can go to any server that knows the key.
+       one request per stream.
 
        request
               version:u8 = 1
@@ -58,198 +51,162 @@ protocol
               4 network unreachable, 5 host unreachable, 6 timeout,
               7 failure. any status but 0 is followed by close.
 
-       tcp    after an ok status the stream is raw bytes in both directions.
-              half-close is forwarded when the transport supports it.
+       tcp    after ok, raw bytes both ways. half-close is forwarded if the
+              transport supports it.
 
-       udp    after an ok status the stream carries frames:
+       udp    after ok, frames both ways:
               len:u16 address payload
-              len covers the address and the payload. the client sends
-              one frame per datagram with its destination; the server
-              answers with the address the reply came from.
+              len covers address and payload. client frames carry the
+              destination, server frames the source of the reply.
 
-       the protocol does not encrypt. that is up to the transport.
+       integers are big-endian.
 
 transports
-       a transport gives the core a reliable, ordered byte stream: a
-       dialer on the client, a listener on the server. there is no datagram
-       interface yet; udp goes over the stream.
+       a transport is a dialer on the client and a listener on the server,
+       both giving a reliable ordered byte stream.
 
-       mock   plain tcp, no encryption. for testing.
+       mock   plain tcp.
               dialer:   address: host:port
               listener: listen: host:port
 
 inbounds
        crossloom
-              accept protocol streams from a transport.
-              transport: {type, settings}     listener spec
+              transport: {type, settings}     listener
               request_timeout: duration       optional, 0 waits forever
 
-       socks  socks5 (rfc 1928) with connect and udp associate, and socks4
-              and socks4a with connect, on one port. bind is refused.
+       socks  socks5 (rfc 1928) connect and udp associate, socks4 and
+              socks4a connect, on one port. bind is refused.
               listen: host:port
               handshake_timeout: duration     optional, 0 waits forever
-              auth: bool                      optional; require credentials
-                                              and use them as the user key:
-                                              the password in socks5
-                                              (rfc 1929), the user id in
-                                              socks4
+              auth: bool                      optional; the socks5
+                                              password (rfc 1929) or the
+                                              socks4 user id is the user
+                                              key
 
-       http   http/1.1 proxy (rfc 9110, rfc 9112): connect tunnels and
-              forwarding of absolute-form requests, protocol upgrades
-              (websocket) included. hop-by-hop headers are removed and
-              "via: 1.1 crossloom" is added both ways. each client
-              connection keeps its own upstream connections; each upstream
+       http   http/1.1 proxy (rfc 9110, rfc 9112): connect, absolute-form
+              forwarding and upgrades. hop-by-hop headers are removed,
+              "via: 1.1 crossloom" is added both ways. every upstream
               connection is a tcp connection in the core.
               listen: host:port
               handshake_timeout: duration     optional, bounds reading
                                               request headers
-              auth: bool                      optional; require basic
-                                              proxy-authorization and use the
-                                              password as the user key
+              auth: bool                      optional; the basic
+                                              proxy-authorization password
+                                              is the user key
 
-       tun    build tag with_tun. terminates ip packets from a tun device
-              in gvisor netstack: tcp and udp over ipv4 and ipv6. each udp
-              5-tuple is a separate connection. without sniff, the tcp
-              handshake with the local app completes only after the
-              outbound connects, so a refused destination gets a rst.
-              name: tun0              create or attach to a device. linux:
-                                      any name; macos: utun or utunN;
-                                      windows: adapter name (wintun.dll
-                                      next to the binary)
+       tun    build tag with_tun. tcp and udp over ipv4 and ipv6 from a tun
+              device, in gvisor netstack. each udp 5-tuple is a
+              connection. the tcp handshake completes after the outbound
+              connects; a refused destination gets a rst.
+              name: tun0              device to create or attach to.
+                                      linux: any name; macos: utun or
+                                      utunN; windows: adapter name,
+                                      wintun.dll next to the binary
               fd: 3                   linux, android, macos: an open
                                       device (macos: a utun socket)
-              mtu: 1500               required
-              udp_timeout: duration   required; idle time before a udp
-                                      flow closes, 0 keeps it until the
-                                      inbound closes
-              exactly one of name and fd.
+              mtu: 1500
+              udp_timeout: duration   idle time before a udp flow closes;
+                                      0 keeps it until the inbound closes
+              name or fd, mtu and udp_timeout are required.
 
-              linux opens a named device with segmentation and checksum
-              offload (IFF_VNET_HDR): tcp packets on it are up to 64 kib
-              whatever the mtu, and their checksums are left unfinished. a
-              device passed as fd is used the way it was opened, with
-              offload if it has IFF_VNET_HDR and one packet per mtu if not.
+              on linux a named device is opened with offload
+              (IFF_VNET_HDR); a device from fd is used as it was opened.
 
-              fake_ip                 answer dns with addresses from a
-                                      pool and map them back to domains,
-                                      so connections reach the core with
-                                      the domain the app asked for
-                dns: 198.18.0.2:53    address answering queries (udp); point
-                                      the system resolver at it
-                ipv4: 198.19.0.0/16   pools; at least one. a domain has
+              fake_ip                 answer a and aaaa from a pool and
+                                      map the addresses back to domains
+                dns: 198.18.0.2:53    udp address answering queries
+                ipv4: 198.19.0.0/16   pools, at least one. a domain has
                 ipv6: fc00::/18       the same offset in both
                 ttl: 60s              ttl in answers
-                upstream: host:port   optional; queries other than a and
-                                      aaaa go here through the core.
-                                      without it they get notimp
-              when a pool is full, the least recently used domain with no
-              open connection gives its address up. mappings live in memory;
-              after a restart, connections to old fake addresses are reset.
-              dns over tcp to the dns address is refused.
+                upstream: host:port   optional; other queries go here
+                                      through the core, else notimp
+              a full pool frees the least recently used domain without
+              open connections. mappings are lost on restart. dns over tcp
+              to the dns address is refused.
 
-              sniff                   take the domain from a tls
-                                      clienthello (server_name) or an
+              sniff                   domain from tls server_name or the
                                       http/1 host header
-                timeout: 300ms        wait for the client's first bytes;
-                                      protocols where the server speaks
-                                      first wait this long
-              sniffing completes the handshake before the outbound connects,
-              so a refused destination sees its connection closed instead of
-              reset. addresses from fake_ip are not sniffed.
+                timeout: 300ms        wait for the first client bytes
+              with sniff the handshake completes before the outbound
+              connects. fake_ip addresses are not sniffed.
 
-              system                  configure the system (needs name)
-                address: [prefix]     addresses of the device
+              system                  needs name
+                address: [prefix]     device addresses
                 routes: [prefix]      destinations sent into the device
-                exclude: [prefix]     destinations kept on their previous
-                                      route, typically the server
+                exclude: [prefix]     destinations kept on their current
+                                      route
                 table: n              linux: routes go into this table,
-                priority: n           looked up by a rule at this priority;
-                                      exclude rules use priority-1
+                priority: n           looked up by a rule at this
+                                      priority; exclude rules use
+                                      priority-1
                 exclude_mark: n       linux: sockets with this mark skip
-                                      the device (rule at priority-2); set
-                                      the same mark on direct
+                                      the device, rule at priority-2
               linux uses ip(8), macos ifconfig(8) and route(8), windows
               netsh. on macos and windows a route equal to an existing one
-              fails: use 0.0.0.0/1 and 128.0.0.0/1 instead of 0.0.0.0/0.
+              fails; split 0.0.0.0/0 into 0.0.0.0/1 and 128.0.0.0/1.
               everything is undone when the inbound closes.
 
 outbounds
-       direct dial the destination from this host. domains are resolved by
-              the system resolver. loopback and private addresses are
-              reachable.
-              interface: name         optional; bind sockets to an interface
-                                      (so_bindtodevice, ip_bound_if,
-                                      ip_unicast_if)
-              mark: n                 optional, linux; so_mark for policy
-                                      routing
+       direct dial from this host with the system resolver.
+              interface: name         optional; so_bindtodevice,
+                                      ip_bound_if, ip_unicast_if
+              mark: n                 optional, linux; so_mark
 
-       block  refuse everything with "rejected".
+       block  reject everything.
 
        crossloom
-              send connections to a crossloom server.
-              transport: {type, settings}     dialer spec
-              key: string                     a user key on the server
-              early: bool                     optional, default false
-
-              with early, the outbound does not wait for the status and
-              reads it with the first reply bytes. this saves a round
-              trip, but the inbound has already answered its client
-              "connected", so a rejection closes the connection instead of
-              returning an error code.
+              transport: {type, settings}     dialer
+              key: string                     user key on the server
+              early: bool                     optional; send data before
+                                              the status arrives. a
+                                              rejection then closes the
+                                              connection
 
 routing
-       routes are an ordered list. a connection takes the first route
-       whose conditions all match; no match rejects it. a list inside a
-       condition matches if any element matches. omitted conditions match
-       everything.
+       a connection takes the first route whose conditions all match; no
+       match rejects it. a list matches if any element does. omitted
+       conditions match everything.
 
-       inbound: [tag]          inbound tag
+       inbound: [tag]
        network: tcp | udp
-       user: [name]            authenticated user
-       domain: [name]          exact domain, case-insensitive
-       domain_suffix: [name]   name itself or any subdomain
-       cidr: [prefix]          ip destinations only; domains never match
+       user: [name]
+       domain: [name]          exact, case-insensitive
+       domain_suffix: [name]   name or any subdomain
+       cidr: [prefix]          ip destinations only
        port: ["443", "1000-2000"]
        outbound: tag           required
 
-       udp is routed per packet with the routes in force at that moment.
-       a udp connection may use several outbounds.
+       udp is routed per packet.
 
 users
-       users map a key to a name. inbounds that carry a key (crossloom, and
-       socks and http with auth) have it looked up: an unknown key is
-       rejected, a known one puts the name on the connection for routes,
-       statistics and events.
+       a user maps a key to a name. inbounds with a key (crossloom, socks
+       and http with auth) look it up; an unknown key is rejected. the name
+       is used in routes, statistics and events.
 
-       every limit is off when absent or 0:
-       up_rate: n              bytes per second toward the destination,
-       down_rate: n            and back; shared by all the user's
-                               connections. the bucket holds one second
-       quota: n                bytes in both directions; when used passes
-                               it, the user's connections end and new ones
-                               are refused
-       expires: time           rfc 3339; the user's connections end then
-                               and new ones are refused
+       limits, off when absent or 0:
+       up_rate: n              bytes per second to the destination and
+       down_rate: n            back, shared by the user's connections;
+                               the bucket holds one second
+       quota: n                bytes both ways; past it the user's
+                               connections end and new ones are rejected
+       expires: time           rfc 3339; then the same as quota
        max_connections: n      simultaneous connections
 
-       used counts every byte of the user's connections. it survives
-       changes to the user but not a restart: restore it through the api.
-       limit failures are reported as "rejected: quota exceeded",
-       "rejected: user expired" and "rejected: too many connections".
+       used counts the user's bytes. it survives changes to the user, not
+       a restart; set it through the api. limit errors are "rejected:
+       quota exceeded", "rejected: user expired" and "rejected: too many
+       connections".
 
 api
-       json over http, enabled by the api section of the file.
+       json over http, no tls.
        listen: host:port or unix:/path
-       token: string           optional; when set, every request needs
+       token: string           optional; requests need
                                "authorization: bearer <token>"
 
-       the api has no tls. bind it to loopback or a unix socket, or put a
-       tls proxy in front of it.
-
        get    /v1/state                 users, inbounds, outbounds, routes
-       put    /v1/state                 change the running state into this
-                                        one, touching only what differs
-       get    /v1/modules               types built into the binary
+       put    /v1/state                 apply a full state, changing only
+                                        what differs
+       get    /v1/modules               types in the binary
        get    /v1/users                 users with used and connections
        get    /v1/users/{name}
        put    /v1/users/{name}          user without the name
@@ -262,35 +219,26 @@ api
        put    /v1/outbounds/{tag}       {"type": "...", "settings": {...}}
        delete /v1/outbounds/{tag}
        get    /v1/routes
-       put    /v1/routes                [route, ...] replaces the list
+       put    /v1/routes                [route, ...]
        get    /v1/connections           filters: id, user, inbound, outbound
-       delete /v1/connections           same filters, or ?all; returns
+       delete /v1/connections           same filters or ?all; returns
                                         {"closed": n}
-       get    /v1/stats                 byte totals per user, inbound and
-                                        outbound, closed and live
-       get    /v1/events                ndjson stream of open, close and
-                                        reject events
-       get    /debug/pprof/             go runtime profiles, as served by
-                                        net/http/pprof: profile, trace,
-                                        heap, goroutine and the rest
+       get    /v1/stats                 bytes per user, inbound, outbound
+       get    /v1/events                ndjson: open, close, reject
+       get    /debug/pprof/             net/http/pprof
 
-       changes return 204. errors return {"error": "..."} with 400 for bad
-       input, 404 for a missing name and 409 for a conflict: a key owned by
-       another user, a route to a missing outbound, or deleting an outbound
-       a route uses. unknown json fields are errors.
+       changes return 204. errors are {"error": "..."}: 400 bad input, 404
+       missing name, 409 conflict (key of another user, route to a missing
+       outbound, deleting an outbound in use). unknown fields are errors.
 
-       replacing an inbound closes the old one before starting the new
-       one. replacing an outbound or a user leaves open connections alone;
-       new user limits apply to them at once. events for a slow
-       subscriber are kept in memory without a limit.
-
-       put /v1/state checks the whole state first; a failure after that
-       stops at the failing step and leaves earlier steps applied.
+       a replaced inbound closes before the new one starts. replacing an
+       outbound or a user keeps open connections; new limits apply to them
+       at once. put /v1/state checks the whole state first; a later
+       failure leaves the earlier steps applied.
 
 configuration
-       yaml with the same shapes as the api. unknown fields are errors.
-       the file is the initial state; changes made through the api are not
-       written back.
+       yaml in the shapes of the api. unknown fields are errors. changes
+       made through the api are not written to the file.
 
        server:
               api:
@@ -366,21 +314,20 @@ configuration
 
 signals
        sigint, sigterm
-              close inbounds, end open connections and exit.
+              close everything and exit.
 
        sighup (unix)
-              read the file again and apply it like put /v1/state. the api
-              section is read only at start.
+              apply the file like put /v1/state. the api section is read
+              only at start.
 
 build
        requires go 1.27+.
               go tool mage            bin/crossloom
               go tool mage tun        bin/crossloom with tun
-       TAGS adds build tags to either, comma separated. plain go build
-       works too: go build -tags with_tun ./cmd/crossloom.
+       TAGS adds build tags, comma separated.
 
-       a module is a package that registers itself in init(); add a
-       blank import to cmd/crossloom, behind a build tag if it is optional.
+       a module registers itself in init() and is imported blank from
+       cmd/crossloom, behind a build tag if optional.
 
 license
        the unlicense (public domain).
