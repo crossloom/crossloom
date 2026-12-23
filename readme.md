@@ -13,10 +13,11 @@ modern modular proxy protocol with explicit, easy configuration, a flexible api 
 ## road
 
 - [x] base
-- [ ] own virtual stack instead of gvisor
+- [ ] more transports
+- [ ] replace gvisor with [croll](https://github.com/crossloom/croll)
 - [ ] optimize further
-- [ ] write transports
-- [ ] port to netbsd, opensolaris, freebsd, haiku
+- [ ] port to bsd, illumos, [haiku](https://github.com/haikuports/haikuports/blob/master/dev-lang/golang/golang-1.27.5.recipe)
+- [ ] write docs
 
 ## license
 
