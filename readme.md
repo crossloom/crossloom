@@ -14,7 +14,8 @@ modern modular proxy protocol with explicit, easy configuration, a flexible api 
 
 - [x] base
 - [ ] more transports
-- [ ] replace gvisor with [croll](https://github.com/crossloom/croll)
+- [x] add [croll](https://github.com/crossloom/croll) as an alternative to gvisor
+- [ ] replace gvisor with croll
 - [ ] optimize further
 - [ ] port to bsd, illumos, [haiku](https://github.com/haikuports/haikuports/blob/master/dev-lang/golang/golang-1.27.5.recipe)
 - [ ] write docs
