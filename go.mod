@@ -3,6 +3,7 @@ module github.com/crossloom/crossloom
 go 1.27.4
 
 require (
+	github.com/crossloom/croll v0.0.0-20261223060403-a28d7ebced83
 	go.yaml.in/yaml/v3 v3.0.5
 	golang.org/x/sys v0.50.0
 	golang.org/x/time v0.16.0

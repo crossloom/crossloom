@@ -95,7 +95,7 @@ inbounds
                                               is the user key
 
        tun    build tag with_tun. tcp and udp over ipv4 and ipv6 from a tun
-              device, in gvisor netstack. each udp 5-tuple is a
+              device, in a userspace stack. each udp 5-tuple is a
               connection. the tcp handshake completes after the outbound
               connects; a refused destination gets a rst.
               name: tun0              device to create or attach to.
@@ -107,7 +107,14 @@ inbounds
               mtu: 1500
               udp_timeout: duration   idle time before a udp flow closes;
                                       0 keeps it until the inbound closes
-              name or fd, mtu and udp_timeout are required.
+              stack                   userspace stack
+                type: gvisor          gvisor netstack, no settings
+                type: croll           croll(3), settings:
+                  recv_buffer: n      per tcp connection, 4 KiB..1 GiB
+                  send_buffer: n
+                  congestion: cubic   cubic or reno
+              name or fd, mtu, udp_timeout and stack are required. croll
+              needs mtu 576..65535.
 
               on linux a named device is opened with offload
               (IFF_VNET_HDR); a device from fd is used as it was opened.
@@ -285,6 +292,12 @@ configuration
                     name: tun0
                     mtu: 1500
                     udp_timeout: 60s
+                    stack:
+                      type: croll
+                      settings:
+                        recv_buffer: 4194304
+                        send_buffer: 4194304
+                        congestion: cubic
                     fake_ip:
                       dns: 198.18.0.2:53
                       ipv4: 198.19.0.0/16
@@ -328,6 +341,9 @@ build
 
        a module registers itself in init() and is imported blank from
        cmd/crossloom, behind a build tag if optional.
+
+see also
+       croll(3)
 
 license
        the unlicense (public domain).

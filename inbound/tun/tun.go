@@ -1,6 +1,6 @@
-// tun inbound: ip packets from a tun device end in a userspace stack (gvisor
-// netstack). fake_ip, sniff and system are optional, each on only with its own
-// settings
+// tun inbound: ip packets from a tun device end in a userspace stack, gvisor
+// netstack or croll. fake_ip, sniff and system are optional, each on only
+// with its own settings
 package tun
 
 import (
@@ -30,10 +30,22 @@ type settings struct {
 	// idle time after which a udp flow closes; 0 keeps it until the
 	// inbound closes
 	UDPTimeout *crossloom.Duration `json:"udp_timeout"`
+	// userspace stack: gvisor or croll
+	Stack crossloom.Spec `json:"stack"`
 
 	FakeIP *fakeIPSettings `json:"fake_ip"`
 	Sniff  *sniffSettings  `json:"sniff"`
 	System *systemSettings `json:"system"`
+
+	croll *crollSettings
+}
+
+type crollSettings struct {
+	// limits of the per-connection tcp buffers, 4 KiB..1 GiB
+	RecvBuffer int `json:"recv_buffer"`
+	SendBuffer int `json:"send_buffer"`
+	// cubic or reno
+	Congestion string `json:"congestion"`
 }
 
 type fakeIPSettings struct {
@@ -107,6 +119,9 @@ func (s *settings) check() error {
 	case s.UDPTimeout == nil:
 		return errors.New("udp_timeout is required")
 	}
+	if err := s.checkStack(); err != nil {
+		return fmt.Errorf("stack: %w", err)
+	}
 	if f := s.FakeIP; f != nil {
 		switch {
 		case !f.DNS.IsValid():
@@ -137,6 +152,32 @@ func (s *settings) check() error {
 		}
 	}
 	return nil
+}
+
+func (s *settings) checkStack() error {
+	switch s.Stack.Type {
+	case "gvisor":
+		return crossloom.DecodeSettings(s.Stack.Settings, &struct{}{})
+	case "croll":
+		c := new(crollSettings)
+		if err := crossloom.DecodeSettings(s.Stack.Settings, c); err != nil {
+			return err
+		}
+		const minBuffer, maxBuffer = 4 << 10, 1 << 30
+		switch {
+		case s.MTU < 576 || s.MTU > 65535:
+			return errors.New("croll needs mtu between 576 and 65535")
+		case c.RecvBuffer < minBuffer || c.RecvBuffer > maxBuffer, c.SendBuffer < minBuffer || c.SendBuffer > maxBuffer:
+			return errors.New("recv_buffer and send_buffer must be between 4 KiB and 1 GiB")
+		case c.Congestion != "cubic" && c.Congestion != "reno":
+			return errors.New("congestion must be cubic or reno")
+		}
+		s.croll = c
+		return nil
+	case "":
+		return errors.New("type is required: gvisor or croll")
+	}
+	return fmt.Errorf("unknown type %q: gvisor or croll", s.Stack.Type)
 }
 
 func (t *inbound) Start(ctx context.Context, h crossloom.Handler) error {
