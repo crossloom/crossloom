@@ -3,11 +3,11 @@ module github.com/crossloom/crossloom/cmd/crossloom
 go 1.27.4
 
 require (
-	github.com/crossloom/crossloom v0.0.0-20261229101639-7e0f68d64cc6
-	github.com/crossloom/crossloom/inbound/tun v0.0.0-20261229101639-7e0f68d64cc6
-	github.com/crossloom/crossloom/transport/h2 v0.0.0-20261229101639-7e0f68d64cc6
-	github.com/crossloom/crossloom/transport/h2/utls v0.0.0-20261229101639-7e0f68d64cc6
-	github.com/crossloom/crossloom/transport/ssh v0.0.0-20261229101639-7e0f68d64cc6
+	github.com/crossloom/crossloom v0.0.0-20261229103907-7c914e7daa65
+	github.com/crossloom/crossloom/inbound/tun v0.0.0-20261229103907-7c914e7daa65
+	github.com/crossloom/crossloom/transport/h2 v0.0.0-20261229103907-7c914e7daa65
+	github.com/crossloom/crossloom/transport/h2/utls v0.0.0-20261229103907-7c914e7daa65
+	github.com/crossloom/crossloom/transport/ssh v0.0.0-20261229103907-7c914e7daa65
 )
 
 require (
