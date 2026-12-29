@@ -4,8 +4,8 @@ github.com/crossloom/crossloom/transport/h2 v0.0.0-20261229114421-50d946196e74 h
 github.com/crossloom/crossloom/transport/h2 v0.0.0-20261229114421-50d946196e74/go.mod h1:S1dfZRQT6Gk9uDMUpbz7BvFLJu4YRUFCLJlNBedJFxQ=
 github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4 h1:b4Cv2bKqTud6HMeRUOK6O2Jz17snAlzW4m1FQHd8mSI=
 github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4/go.mod h1:/8JK97q45+JVMZ2WFr4oeuH0fFA4bYt51oisyQAypaA=
-github.com/crossloom/spectre v0.0.0-20261229102812-34f7a295bd15 h1:hOwHYGQL3xtrYWJHLPHZu27WSkUxcR1UYFk+/fVPvVs=
-github.com/crossloom/spectre v0.0.0-20261229102812-34f7a295bd15/go.mod h1:sm+W/GTPvdxX3MS9OYxyT7sJNWf4J9yZj8KgcIM0FVI=
+github.com/crossloom/spectre v0.0.0-20261229113947-07804b458999 h1:OpbsytgROtDROEsBRatcpX+lVJbVOvcozCyRpZ+WaiA=
+github.com/crossloom/spectre v0.0.0-20261229113947-07804b458999/go.mod h1:sm+W/GTPvdxX3MS9OYxyT7sJNWf4J9yZj8KgcIM0FVI=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=

@@ -15,7 +15,7 @@ require (
 	github.com/crossloom/croll v0.0.0-20261223060403-a28d7ebced83 // indirect
 	github.com/crossloom/crypto v0.0.0-20261229114339-1f25ef00e103 // indirect
 	github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4 // indirect
-	github.com/crossloom/spectre v0.0.0-20261229102812-34f7a295bd15 // indirect
+	github.com/crossloom/spectre v0.0.0-20261229113947-07804b458999 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/google/btree v1.1.2 // indirect
 	github.com/klauspost/compress v1.20.1 // indirect
