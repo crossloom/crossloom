@@ -55,6 +55,7 @@ type server struct {
 	// the ech payload of firefox depends on the length of the ticket. the
 	// base is between these
 	low, high int
+	accepted  int
 	old       *profile.Profile
 }
 
@@ -168,6 +169,11 @@ func (t *tap) Read(p []byte) (int, error) {
 func (s *server) connection(nc net.Conn, r *record) error {
 	t := &tap{Conn: nc}
 	cfg := s.config.Clone()
+	// sometimes no ticket, so that there are new sessions too
+	s.mu.Lock()
+	s.accepted++
+	cfg.SessionTicketsDisabled = s.accepted%4 == 0
+	s.mu.Unlock()
 	cfg.WrapSession = func(cs tls.ConnectionState, ss *tls.SessionState) ([]byte, error) {
 		b, err := s.config.EncryptTicket(cs, ss)
 		pad := s.nextTicket() - len(b) - 1
