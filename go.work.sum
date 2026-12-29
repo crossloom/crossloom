@@ -1,9 +1,3 @@
-github.com/crossloom/croll v0.0.0-20261223060403-a28d7ebced83 h1:CAIV3lq/qeACjwK/0Bd2yjA3nAExfGwRkYOcj3B0Q4I=
-github.com/crossloom/croll v0.0.0-20261223060403-a28d7ebced83/go.mod h1:h+6FKaR8ehZEU3Zd0sSVn7PmNonimqhcd7tT0IXk9PM=
 github.com/crossloom/crossloom v0.0.0-20261225014556-d532c9da0fbd/go.mod h1:TTLYBBf5HP6SzU4ItTl6U+5eIX97fuQ3GuS/ko4RdN4=
-github.com/google/btree v1.1.2 h1:xf4v41cLI2Z6FxbKm+8Bu+m8ifhj15JuZ9sa0jZCMUU=
-github.com/google/btree v1.1.2/go.mod h1:qOPhT0dTNdNzV6Z/lhRX0YXUafgPLFUh+gZMl761Gm4=
-golang.org/x/exp v0.0.0-20250711185948-6ae5c78190dc h1:TS73t7x3KarrNd5qAipmspBDS1rkMcgVG/fS1aRb4Rc=
-golang.org/x/exp v0.0.0-20250711185948-6ae5c78190dc/go.mod h1:A+z0yzpGtvnG90cToK5n2tu8UJVP2XUATh+r+sfOOOc=
-gvisor.dev/gvisor v0.0.0-20261213122542-94651f209229 h1:oGjADcDqmg6MPswZtWaUdaKIPFlIPgGCImmk2208cGE=
-gvisor.dev/gvisor v0.0.0-20261213122542-94651f209229/go.mod h1:2T4XTpGWbAVdUNA38xaMg0wMir9CK7GSMyYXcudHy98=
+golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
+golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=

@@ -69,6 +69,66 @@ transports
               dialer:   address: host:port
               listener: listen: host:port
 
+       ssh    build tag with_ssh. streams are ports forwarded over ssh
+              connections (direct-tcpip, rfc 4254). both ends look like
+              openssh 10.6 on the wire: version, algorithms, sizes and
+              order of packets, ip tos.
+              dialer:
+                address: host:port
+                user: name
+                key: string           private key, or
+                key_file: path        a file with it. no passphrase
+                host_key: string      "ssh-ed25519 AAAA...", the line from
+                                      ssh_host_*_key.pub. ed25519 if the
+                                      server has one
+                target: host:port     where the server forwards streams
+                window: n             bytes a stream may receive ahead of
+                                      reading; ssh(1) has 2097152
+                keepalive: duration   optional; closes a connection that
+                                      does not answer in this time
+                connections, handshakes, handshake_timeout, retry_pause:
+                                      see connection pool
+              listener:
+                server: {type, settings}
+                type: sshd            sshd(8) forwards streams to a local
+                                      port. source addresses are those of
+                                      sshd
+                  listen: host:port   target of the dialer
+                type: builtin         ssh server for streams only: no
+                                      shell, no sftp, no other targets
+                  listen: host:port
+                  host_keys: [path]   ssh-keygen(1) files
+                  user: name
+                  authorized_keys: path
+                                      read at every login, options are
+                                      ignored
+                  target: host:port   the same as in the dialer; nothing
+                                      listens there
+                  window: n
+                  keepalive: duration optional
+                  handshake_timeout: duration
+                                      optional, 0 waits forever
+              the algorithms sntrup761, umac, zlib and diffie-hellman are
+              offered as openssh does, but the builtin server closes the
+              connection if a client insists on one.
+
+              for sshd, a user with this line in authorized_keys can only
+              open streams:
+              restrict,port-forwarding,permitopen="127.0.0.1:7000" ssh-...
+
+       connection pool
+              settings of dialers that carry many streams per connection.
+              a stream goes to the least busy connection. while all are
+              busy, one more is opened in the background, one at a time.
+              connections: n          most connections at once
+              handshakes              optional limit on new connections
+                count: n              this many
+                per: duration         in this time; more wait
+              handshake_timeout: duration
+                                      optional, 0 waits forever
+              retry_pause: duration   optional; wait after a failed
+                                      handshake
+
 inbounds
        crossloom
               transport: {type, settings}     listener
@@ -284,6 +344,24 @@ configuration
               routes:
                 - outbound: proxy
 
+       ssh through the sshd of the server, transport of the client:
+              type: ssh
+              settings:
+                address: server.example:22
+                user: tunnel
+                key_file: /etc/crossloom/id_ed25519
+                host_key: ssh-ed25519 AAAA...
+                target: 127.0.0.1:7000
+                window: 16777216
+                connections: 4
+                keepalive: 15s
+                handshake_timeout: 15s
+                retry_pause: 1s
+       and of the server:
+              type: ssh
+              settings:
+                server: {type: sshd, settings: {listen: "127.0.0.1:7000"}}
+
        tun client on linux, server at 203.0.113.10:
               inbounds:
                 - tag: tun
@@ -337,17 +415,19 @@ build
        requires go 1.27+.
               go tool mage            bin/crossloom
               go tool mage tun        bin/crossloom with tun
+              go tool mage ssh        bin/crossloom with ssh
               go tool mage full       bin/crossloom with every module
        TAGS adds build tags, comma separated.
 
        modules with dependencies of their own have their own go.mod:
-       inbound/tun, cmd/crossloom. go.work joins them in this repository.
+       inbound/tun, transport/ssh, cmd/crossloom. go.work joins them in
+       this repository.
 
        a module registers itself in init() and is imported blank from
        cmd/crossloom, behind a build tag if optional.
 
 see also
-       croll(3)
+       croll(3), ssh(1), sshd(8)
 
 license
        the unlicense (public domain).
