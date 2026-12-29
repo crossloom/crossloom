@@ -14,16 +14,19 @@ import (
 	"time"
 
 	"github.com/crossloom/crossloom/pkg/crossloom"
+	"github.com/crossloom/crossloom/transport/internal/shape"
 	"github.com/crossloom/maquiladora/pkg/maquiladora"
 )
 
 type serverSettings struct {
-	Path string         `json:"path"`
-	Web  crossloom.Spec `json:"web"`
+	Path  string         `json:"path"`
+	Web   crossloom.Spec `json:"web"`
+	Shape crossloom.Spec `json:"shape"`
 }
 
 type listener struct {
 	path    string
+	shape   *shape.Shape
 	web     web
 	ln      net.Listener
 	http    *http.Server
@@ -53,6 +56,9 @@ func newListener(raw json.RawMessage) (crossloom.Listener, error) {
 	}
 	l := &listener{path: s.Path, streams: make(chan net.Conn), closed: make(chan struct{})}
 	var err error
+	if l.shape, err = shape.New(s.Shape); err != nil {
+		return nil, fmt.Errorf("h2: %w", err)
+	}
 	if s.Web.Type == "none" {
 		l.web, err = newSocket(s.Web.Settings)
 	} else {
@@ -94,7 +100,7 @@ func (l *listener) Listen() error {
 func (l *listener) Accept() (net.Conn, error) {
 	select {
 	case c := <-l.streams:
-		return c, nil
+		return l.shape.Server(c, nil)
 	case <-l.closed:
 		return nil, net.ErrClosed
 	}

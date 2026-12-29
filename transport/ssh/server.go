@@ -13,12 +13,21 @@ import (
 	"time"
 
 	"github.com/crossloom/crossloom/pkg/crossloom"
+	"github.com/crossloom/crossloom/transport/internal/shape"
 	"github.com/crossloom/crypto/ssh"
 )
 
 type serverSettings struct {
 	Server crossloom.Spec `json:"server"`
+	Shape  crossloom.Spec `json:"shape"`
 }
+
+type listener struct {
+	crossloom.Listener
+	shape *shape.Shape
+}
+
+func (l *listener) Accept() (net.Conn, error) { return l.shape.Server(l.Listener.Accept()) }
 
 func newListener(raw json.RawMessage) (crossloom.Listener, error) {
 	var s serverSettings
@@ -40,7 +49,11 @@ func newListener(raw json.RawMessage) (crossloom.Listener, error) {
 	if err := l.init(s.Server.Settings); err != nil {
 		return nil, fmt.Errorf("ssh: %s: %w", s.Server.Type, err)
 	}
-	return l, nil
+	sh, err := shape.New(s.Shape)
+	if err != nil {
+		return nil, fmt.Errorf("ssh: %w", err)
+	}
+	return &listener{l, sh}, nil
 }
 
 // sshd(8) forwards streams to a port of ours

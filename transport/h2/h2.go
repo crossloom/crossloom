@@ -4,6 +4,7 @@
 package h2
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 
 	"github.com/crossloom/crossloom/pkg/crossloom"
+	"github.com/crossloom/crossloom/transport/internal/shape"
 )
 
 func init() {
@@ -37,6 +39,16 @@ type clientSettings struct {
 	URL     string         `json:"url"`
 	Address string         `json:"address"`
 	Client  crossloom.Spec `json:"client"`
+	Shape   crossloom.Spec `json:"shape"`
+}
+
+type dialer struct {
+	crossloom.Dialer
+	shape *shape.Shape
+}
+
+func (d *dialer) Dial(ctx context.Context) (net.Conn, error) {
+	return d.shape.Client(d.Dialer.Dial(ctx))
 }
 
 func newDialer(raw json.RawMessage) (crossloom.Dialer, error) {
@@ -53,6 +65,10 @@ func newDialer(raw json.RawMessage) (crossloom.Dialer, error) {
 			return nil, errors.New("h2: address must be host:port")
 		}
 	}
+	sh, err := shape.New(s.Shape)
+	if err != nil {
+		return nil, fmt.Errorf("h2: %w", err)
+	}
 	f, ok := clients[s.Client.Type]
 	if !ok {
 		return nil, fmt.Errorf("h2: no client %q in this binary", s.Client.Type)
@@ -61,5 +77,5 @@ func newDialer(raw json.RawMessage) (crossloom.Dialer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("h2: %s: %w", s.Client.Type, err)
 	}
-	return d, nil
+	return &dialer{d, sh}, nil
 }

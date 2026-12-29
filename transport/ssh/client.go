@@ -13,6 +13,7 @@ import (
 
 	"github.com/crossloom/crossloom/pkg/crossloom"
 	"github.com/crossloom/crossloom/transport/internal/pool"
+	"github.com/crossloom/crossloom/transport/internal/shape"
 	"github.com/crossloom/crypto/ssh"
 )
 
@@ -26,6 +27,7 @@ type clientSettings struct {
 	Target    string             `json:"target"`
 	Window    uint32             `json:"window"`
 	Keepalive crossloom.Duration `json:"keepalive"`
+	Shape     crossloom.Spec     `json:"shape"`
 	pool.Settings
 }
 
@@ -35,6 +37,7 @@ type dialer struct {
 	port   uint32
 	config *ssh.ClientConfig
 	pool   *pool.Pool
+	shape  *shape.Shape
 }
 
 func newDialer(raw json.RawMessage) (crossloom.Dialer, error) {
@@ -65,6 +68,9 @@ func (d *dialer) init(raw json.RawMessage) error {
 		return err
 	}
 	var err error
+	if d.shape, err = shape.New(d.Shape); err != nil {
+		return err
+	}
 	if d.host, d.port, err = splitTarget(d.Target); err != nil {
 		return err
 	}
@@ -101,8 +107,11 @@ func splitTarget(s string) (string, uint32, error) {
 	return host, uint32(n), nil
 }
 
-func (d *dialer) Dial(ctx context.Context) (net.Conn, error) { return d.pool.Dial(ctx) }
-func (d *dialer) Close() error                               { return d.pool.Close() }
+func (d *dialer) Dial(ctx context.Context) (net.Conn, error) {
+	return d.shape.Client(d.pool.Dial(ctx))
+}
+
+func (d *dialer) Close() error { return d.pool.Close() }
 
 func (d *dialer) connect(ctx context.Context) (pool.Conn, error) {
 	nc, err := (&net.Dialer{KeepAlive: -1}).DialContext(ctx, "tcp", d.Address)

@@ -86,9 +86,13 @@ transports
                                       reading; ssh(1) has 2097152
                 keepalive: duration   optional; closes a connection that
                                       does not answer in this time
+                shape: {type, settings}
+                                      optional, see shape
                 connections, handshakes, handshake_timeout, retry_pause:
                                       see connection pool
               listener:
+                shape: {type, settings}
+                                      optional, the type of the dialer
                 server: {type, settings}
                 type: sshd            sshd(8) forwards streams to a local
                                       port. source addresses are those of
@@ -124,6 +128,8 @@ transports
                 url: https://host/path
                 address: host:port    optional; connect here, not to the
                                       host of the url
+                shape: {type, settings}
+                                      optional, see shape
                 client: {type, settings}
                 type: utls            build tag with_utls. tls and http/2
                                       in go with the client hello, frames,
@@ -139,6 +145,8 @@ transports
               listener:
                 path: /path           a trailing slash covers everything
                                       below it
+                shape: {type, settings}
+                                      optional, the type of the dialer
                 web: {type, settings}
                 type: nginx, haproxy, caddy, httpd
                                       run by crossloom with
@@ -161,9 +169,9 @@ transports
                   listen: /path       unix socket, or host:port
                   user: name          optional; account that may open the
                                       socket
-              x-forwarded-for of the web server is the source address. the
-              server cannot half-close a stream: when the destination ends
-              its side, the stream ends.
+              x-forwarded-for of the web server is the source address.
+              without a shape the server cannot half-close a stream: when
+              the destination ends its side, the stream ends.
 
               the receive window of a stream is 12 MiB for firefox and
               6 MiB for chrome, as in the browsers. at 50 ms of round trip
@@ -201,6 +209,25 @@ transports
                                       optional, 0 waits forever
               retry_pause: duration   optional; wait after a failed
                                       handshake
+
+       shape  hides the tls handshake inside of a stream, which shows in the
+              sizes and the order of what is sent. both sides need the same
+              type; each shapes what it sends by its own settings. ranges
+              are min-max, a new random value each time.
+              type: none              default
+              type: pad               makes the first writes longer
+                writes: n             how many of them
+                size: 1000-4000       shorter ones are padded to this
+                extra: 500-4000       this is added to longer ones
+              type: cover             looks like a page being loaded
+                first: 4096           shape so many bytes of each side
+                up: 100-900           the client sends them in pieces of
+                up_pause: 5ms-25ms    this size with these pauses, the
+                                      server pads its writes to down
+                idle: 1s              if no stream had data for this time,
+                time: 400ms-900ms     the server sends padding for so long
+                down: 1000-16000      in pieces of this size
+                down_pause: 5ms-40ms  with these pauses
 
 inbounds
        crossloom
@@ -448,10 +475,16 @@ configuration
                     handshake_timeout: 15s
                     retry_pause: 1s
                     keepalive: 30s
+                shape:
+                  type: pad
+                  settings: {writes: 5, size: 1000-4000, extra: 500-4000}
        and of the server:
               type: h2
               settings:
                 path: /api/stream/
+                shape:
+                  type: pad
+                  settings: {writes: 5, size: 1000-4000, extra: 500-4000}
                 web:
                   type: nginx
                   settings:
