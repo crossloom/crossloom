@@ -566,7 +566,8 @@ build
 
        modules with dependencies of their own have their own go.mod:
        inbound/tun, transport/ssh, transport/h2, transport/h2/utls,
-       transport/h2/spectre, cmd/crossloom. go.work joins them in this repository.
+       transport/h2/spectre, cmd/crossloom. go.work joins them in this
+       repository.
 
        transport/h2/utls/profile has the recorded browsers.
        transport/h2/utls/fingerprint records them and our client, and
