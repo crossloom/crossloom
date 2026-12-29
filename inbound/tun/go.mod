@@ -3,8 +3,8 @@ module github.com/crossloom/crossloom/inbound/tun
 go 1.27.4
 
 require (
-	github.com/crossloom/croll v0.0.0-20261223060403-a28d7ebced83
-	github.com/crossloom/crossloom v0.0.0-20261229122742-2338f3e66062
+	github.com/crossloom/croll v0.2026.1223
+	github.com/crossloom/crossloom v0.2026.1229
 	golang.org/x/sys v0.50.0
 	gvisor.dev/gvisor v0.0.0-20261213122542-94651f209229
 )

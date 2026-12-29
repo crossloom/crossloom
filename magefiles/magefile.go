@@ -55,19 +55,54 @@ func Vet() error {
 	return run("cmd/crossloom", nil, "go", "vet", "./...")
 }
 
-// makes the nested modules require the pushed commit $REV, so that they work
-// outside of this repository too
+// makes the nested modules require $VERSION, like v0.2026.1229, of each other
+// before it is published: commit, tag that with what is printed and push. until
+// then go needs GOWORK=off here
 func Pin() error {
-	rev := os.Getenv("REV")
-	if rev == "" {
-		return fmt.Errorf("REV is required")
+	version := os.Getenv("VERSION")
+	if version == "" {
+		return fmt.Errorf("VERSION is required")
 	}
-	env := []string{"GOWORK=off", "GOPROXY=direct", "GOFLAGS=-mod=mod"}
+	cache, err := exec.Command("go", "env", "GOMODCACHE").Output()
+	if err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp("", "crossloom")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	// go takes our modules from a copy of the repository that has the tags
+	repo := tmp + "/repo"
+	if err := run(".", nil, "git", "clone", "-q", "--bare", ".", repo); err != nil {
+		return err
+	}
+	env := []string{
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url.file://" + repo + ".insteadOf", "GIT_CONFIG_VALUE_0=https://" + module,
+		"GOWORK=off", "GOFLAGS=-mod=mod -modcacherw", "GOPRIVATE=" + module, "GOMODCACHE=" + tmp + "/mod",
+		"GOPROXY=file://" + strings.TrimSpace(string(cache)) + "/cache/download,https://proxy.golang.org",
+	}
+	tag := func(name string) error {
+		for _, args := range [][]string{{"read-tree", "HEAD"}, {"add", "-u"}, {"commit", "-q", "--allow-empty", "-m", name}, {"tag", name}} {
+			if err := run(".", nil, "git", append([]string{"--git-dir", repo, "--work-tree", "."}, args...)...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	tags := []string{version}
+	if err := tag(version); err != nil {
+		return err
+	}
 	for i, dir := range nested {
-		get := []string{"get", module + "@" + rev}
+		// sums of an earlier try
+		if err := run(dir, nil, "sed", "-i", `\,^`+module+`[/ ],d`, "go.sum"); err != nil {
+			return err
+		}
+		get := []string{"get", module + "@" + version}
 		for _, m := range nested[:i] {
 			if dir == "cmd/crossloom" || strings.HasPrefix(dir, m+"/") {
-				get = append(get, module+"/"+m+"@"+rev)
+				get = append(get, module+"/"+m+"@"+version)
 			}
 		}
 		if err := run(dir, env, "go", get...); err != nil {
@@ -76,7 +111,15 @@ func Pin() error {
 		if err := run(dir, env, "go", "mod", "tidy"); err != nil {
 			return err
 		}
+		if err := tag(dir + "/" + version); err != nil {
+			return err
+		}
+		tags = append(tags, dir+"/"+version)
 	}
+	if err := run("cmd/crossloom", env, "go", "build", "-tags", all, "-o", os.DevNull, "."); err != nil {
+		return err
+	}
+	fmt.Println(strings.Join(tags, " "))
 	return nil
 }
 

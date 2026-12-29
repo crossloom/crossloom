@@ -1,7 +1,7 @@
-github.com/crossloom/crossloom v0.0.0-20261229122742-2338f3e66062 h1:dC7lGoosuuN5BHBZm1l2iUkPK9iu5434TIFII+wqpYY=
-github.com/crossloom/crossloom v0.0.0-20261229122742-2338f3e66062/go.mod h1:dlmGyFa3KWg3Ww7YMzbEPvQtDMiJRYiVsHhhY2k1q1c=
-github.com/crossloom/crypto v0.0.0-20261229114339-1f25ef00e103 h1:U+lHhgonCsGZStx/6T1gjkmEE9JyuKX6uWBFLJVK8Uk=
-github.com/crossloom/crypto v0.0.0-20261229114339-1f25ef00e103/go.mod h1:l54u0m9TjbiNY14sSz4yvURRqI/uXRkAWiyPdIIFYWk=
+github.com/crossloom/crossloom v0.2026.1229 h1:8dCvC5ErVM7h0mkmnT200mHKGqkyXyylSzu3qneQAEY=
+github.com/crossloom/crossloom v0.2026.1229/go.mod h1:dlmGyFa3KWg3Ww7YMzbEPvQtDMiJRYiVsHhhY2k1q1c=
+github.com/crossloom/crypto v0.2026.1229 h1:4fnWvIIrun67n2kDZmLK66dG0gGsKitMlkOO9qWyn8E=
+github.com/crossloom/crypto v0.2026.1229/go.mod h1:l54u0m9TjbiNY14sSz4yvURRqI/uXRkAWiyPdIIFYWk=
 golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=
 golang.org/x/net v0.65.0/go.mod h1:ZX1VKpGHFtZWlJzoohc4zR6CQMLvEsAdDFWxAOLWRwQ=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
