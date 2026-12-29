@@ -4,5 +4,7 @@ use (
 	.
 	./cmd/crossloom
 	./inbound/tun
+	./transport/h2
+	./transport/h2/utls
 	./transport/ssh
 )

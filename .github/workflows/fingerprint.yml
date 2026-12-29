@@ -1,0 +1,85 @@
+# compares the clients of the h2 and ssh transports with the current firefox,
+# chrome and openssh. a changed browser becomes a pull request with its new
+# profile, a changed openssh a failed run
+name: fingerprint
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+concurrency: fingerprint
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROFILES: transport/h2/utls/profile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - name: current browsers
+        run: |
+          sudo apt-get update -q && sudo apt-get install -qy libnss3-tools
+          mkdir -p "$RUNNER_TEMP/browsers" && cd "$RUNNER_TEMP/browsers"
+          curl -fsSL 'https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US' | tar -xJ
+          curl -fsSLO https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          dpkg-deb -x google-chrome-stable_current_amd64.deb .
+          ./firefox/firefox --version
+          ./opt/google/chrome/chrome --version
+      - name: record them
+        run: |
+          go build -o "$RUNNER_TEMP/fingerprint" ./transport/h2/utls/fingerprint
+          cd "$RUNNER_TEMP"
+          ./fingerprint firefox browsers/firefox/firefox > firefox.json
+          ./fingerprint chrome browsers/opt/google/chrome/chrome > chrome.json
+          cp firefox.json chrome.json "$GITHUB_WORKSPACE/$PROFILES"
+      - name: our client does the same
+        run: |
+          for b in firefox chrome; do
+            go run ./transport/h2/utls/fingerprint self $b | diff "$PROFILES/$b.json" -
+          done
+      - name: pull request
+        run: |
+          git diff --quiet && exit
+          branch=update/browsers
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git switch -c $branch
+          git commit -m "build(utls): update browser profiles" $PROFILES
+          git push -f origin $branch
+          git diff HEAD~ -- $PROFILES > "$RUNNER_TEMP/diff"
+          { echo '```diff'; cat "$RUNNER_TEMP/diff"; echo '```'; } > "$RUNNER_TEMP/body"
+          if [ -z "$(gh pr list --head $branch --json number -q '.[].number')" ]; then
+            gh pr create --head $branch --title "build(utls): update browser profiles" --body-file "$RUNNER_TEMP/body"
+          else
+            gh pr edit $branch --body-file "$RUNNER_TEMP/body"
+          fi
+          gh workflow run test.yml --ref $branch
+
+  openssh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # has the current release
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed openssh git gcc
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
+      - run: |
+          ssh -V
+          mkdir -p /usr/share/empty.sshd
+          go run ./transport/ssh/fingerprint

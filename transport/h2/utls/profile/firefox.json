@@ -1,0 +1,182 @@
+{
+  "version": "Mozilla Firefox 162.0.2",
+  "ciphers": [
+    "1301",
+    "1303",
+    "1302",
+    "c02b",
+    "c02f",
+    "cca9",
+    "cca8",
+    "c02c",
+    "c030",
+    "c013",
+    "c014",
+    "009c",
+    "009d",
+    "002f",
+    "0035"
+  ],
+  "extensions": [
+    {
+      "id": "0000"
+    },
+    {
+      "id": "0017"
+    },
+    {
+      "id": "ff01",
+      "data": "00"
+    },
+    {
+      "id": "000a",
+      "data": "000a11ec001d001700180019"
+    },
+    {
+      "id": "000b",
+      "data": "0100"
+    },
+    {
+      "id": "0023"
+    },
+    {
+      "id": "0010",
+      "data": "000c02683208687474702f312e31"
+    },
+    {
+      "id": "0005",
+      "data": "0100000000"
+    },
+    {
+      "id": "0022",
+      "data": "00080403050306030203"
+    },
+    {
+      "id": "0012"
+    },
+    {
+      "id": "0033",
+      "data": "11ec001d0017"
+    },
+    {
+      "id": "002b",
+      "data": "0403040303"
+    },
+    {
+      "id": "000d",
+      "data": "001604030503060308040805080604010501060102030201"
+    },
+    {
+      "id": "002d",
+      "data": "0101"
+    },
+    {
+      "id": "001c",
+      "data": "4001"
+    },
+    {
+      "id": "001b",
+      "data": "06000100020003"
+    },
+    {
+      "id": "fe0d"
+    }
+  ],
+  "shuffle": false,
+  "reuse_x25519": true,
+  "ticket_with_psk": false,
+  "ech": {
+    "aeads": [
+      "0001",
+      "0003"
+    ],
+    "base": 217
+  },
+  "settings": [
+    {
+      "id": 1,
+      "value": 65536
+    },
+    {
+      "id": 2,
+      "value": 0
+    },
+    {
+      "id": 4,
+      "value": 131072
+    },
+    {
+      "id": 5,
+      "value": 16384
+    }
+  ],
+  "window": 12517377,
+  "stream_window": 12451840,
+  "window_update": 4194304,
+  "stream_update": 4194304,
+  "weight": 21,
+  "exclusive": false,
+  "headers": [
+    [
+      ":method",
+      "POST"
+    ],
+    [
+      ":path",
+      "{path}"
+    ],
+    [
+      ":authority",
+      "{host}"
+    ],
+    [
+      ":scheme",
+      "https"
+    ],
+    [
+      "user-agent",
+      "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0"
+    ],
+    [
+      "accept",
+      "*/*"
+    ],
+    [
+      "accept-language",
+      "en-US,en;q=0.9"
+    ],
+    [
+      "accept-encoding",
+      "gzip, deflate, br, zstd"
+    ],
+    [
+      "referer",
+      "https://{host}/"
+    ],
+    [
+      "content-type",
+      "application/octet-stream"
+    ],
+    [
+      "origin",
+      "https://{host}"
+    ],
+    [
+      "sec-fetch-dest",
+      "empty"
+    ],
+    [
+      "sec-fetch-mode",
+      "cors"
+    ],
+    [
+      "sec-fetch-site",
+      "same-origin"
+    ],
+    [
+      "te",
+      "trailers"
+    ]
+  ],
+  "chunk": 16000
+}

@@ -14,10 +14,10 @@ var Default = Build
 const module = "github.com/crossloom/crossloom"
 
 // modules with a go.mod of their own, each after those it needs
-var nested = []string{"inbound/tun", "transport/ssh", "cmd/crossloom"}
+var nested = []string{"inbound/tun", "transport/ssh", "transport/h2", "transport/h2/utls", "cmd/crossloom"}
 
 // every optional module
-const all = "with_tun,with_ssh"
+const all = "with_tun,with_ssh,with_h2,with_utls"
 
 // bin/crossloom; $TAGS adds build tags, comma separated
 func Build() error { return build() }
@@ -27,6 +27,9 @@ func Tun() error { return build("with_tun") }
 
 // bin/crossloom with the ssh transport
 func Ssh() error { return build("with_ssh") }
+
+// bin/crossloom with the h2 transport and its utls client
+func H2() error { return build("with_h2,with_utls") }
 
 // bin/crossloom with every module
 func Full() error { return build(all) }
@@ -62,8 +65,8 @@ func Pin() error {
 	env := []string{"GOWORK=off", "GOPROXY=direct", "GOFLAGS=-mod=mod"}
 	for i, dir := range nested {
 		get := []string{"get", module + "@" + rev}
-		if dir == "cmd/crossloom" {
-			for _, m := range nested[:i] {
+		for _, m := range nested[:i] {
+			if dir == "cmd/crossloom" || strings.HasPrefix(dir, m+"/") {
 				get = append(get, module+"/"+m+"@"+rev)
 			}
 		}

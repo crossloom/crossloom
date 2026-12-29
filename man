@@ -116,6 +116,79 @@ transports
               open streams:
               restrict,port-forwarding,permitopen="127.0.0.1:7000" ssh-...
 
+       h2     build tag with_h2, and one for each client. a stream is a post
+              request over http/2 with both bodies open. a web server has
+              the tls port and shows a site; one path of it leads to
+              crossloom. whoever does not know the path sees the site.
+              dialer:
+                url: https://host/path
+                address: host:port    optional; connect here, not to the
+                                      host of the url
+                client: {type, settings}
+                type: utls            build tag with_utls. tls and http/2
+                                      in go with the client hello, frames,
+                                      windows and headers recorded from a
+                                      browser
+                  browser: name       firefox or chrome
+                  ca: path            optional; pem file with the roots to
+                                      trust instead of those of the system
+                  keepalive: duration optional; ping a silent connection,
+                                      close it if it stays silent
+                  connections, handshakes, handshake_timeout, retry_pause:
+                                      see connection pool
+              listener:
+                path: /path           a trailing slash covers everything
+                                      below it
+                web: {type, settings}
+                type: nginx, haproxy, caddy, httpd
+                                      run by crossloom with
+                                      maquiladora(3), which downloads it
+                                      on the first start. linux only
+                  listen: ip:port     or :port
+                  cert, key: path     pem; caddy gets them by acme if
+                                      absent
+                  names: [host]       optional, except for that
+                  root: path          directory of the site; for haproxy
+                                      one html file
+                  user: name          required when started as root
+                  dir: path           optional; files of the server.
+                                      required by caddy for acme
+                  binary: path        optional; use this server
+                  cache: path         optional; downloaded servers
+                type: none            a web server of your own that passes
+                                      the path as http/2 without tls and
+                                      without buffering
+                  listen: /path       unix socket, or host:port
+                  user: name          optional; account that may open the
+                                      socket
+              x-forwarded-for of the web server is the source address. the
+              server cannot half-close a stream: when the destination ends
+              its side, the stream ends.
+
+              the receive window of a stream is 12 MiB for firefox and
+              6 MiB for chrome, as in the browsers. at 50 ms of round trip
+              that is about 1200 and 500 Mbit/s.
+
+              a replaced inbound stops its web server, and all streams end;
+              with none they go on.
+
+              nginx of your own:
+              location /api/stream/ {
+                      proxy_pass http://unix:/run/crossloom/h2.sock;
+                      proxy_http_version 2;
+                      proxy_set_header X-Forwarded-For $remote_addr;
+                      proxy_buffering off;
+                      proxy_request_buffering off;
+                      client_max_body_size 0;
+                      client_body_buffer_size 4m;
+                      client_body_timeout 1h;
+                      proxy_read_timeout 1h;
+                      proxy_send_timeout 1h;
+                      send_timeout 1h;
+              }
+              and keepalive_requests and keepalive_time as high as they go:
+              nginx closes a connection when they are reached.
+
        connection pool
               settings of dialers that carry many streams per connection.
               a stream goes to the least busy connection. while all are
@@ -362,6 +435,32 @@ configuration
               settings:
                 server: {type: sshd, settings: {listen: "127.0.0.1:7000"}}
 
+       h2 through nginx, transport of the client:
+              type: h2
+              settings:
+                url: https://example.com/api/stream/
+                client:
+                  type: utls
+                  settings:
+                    browser: firefox
+                    connections: 1
+                    handshakes: {count: 3, per: 60s}
+                    handshake_timeout: 15s
+                    retry_pause: 1s
+                    keepalive: 30s
+       and of the server:
+              type: h2
+              settings:
+                path: /api/stream/
+                web:
+                  type: nginx
+                  settings:
+                    listen: ":443"
+                    cert: /etc/ssl/example.com.pem
+                    key: /etc/ssl/example.com.key
+                    root: /srv/www
+                    user: nobody
+
        tun client on linux, server at 203.0.113.10:
               inbounds:
                 - tag: tun
@@ -416,18 +515,25 @@ build
               go tool mage            bin/crossloom
               go tool mage tun        bin/crossloom with tun
               go tool mage ssh        bin/crossloom with ssh
+              go tool mage h2         bin/crossloom with h2 and its utls
+                                      client
               go tool mage full       bin/crossloom with every module
        TAGS adds build tags, comma separated.
 
        modules with dependencies of their own have their own go.mod:
-       inbound/tun, transport/ssh, cmd/crossloom. go.work joins them in
-       this repository.
+       inbound/tun, transport/ssh, transport/h2, transport/h2/utls,
+       cmd/crossloom. go.work joins them in this repository.
+
+       transport/h2/utls/profile has the recorded browsers.
+       transport/h2/utls/fingerprint records them and our client, and
+       transport/ssh/fingerprint compares our ssh with openssh. ci runs both
+       every day.
 
        a module registers itself in init() and is imported blank from
        cmd/crossloom, behind a build tag if optional.
 
 see also
-       croll(3), ssh(1), sshd(8)
+       croll(3), maquiladora(3), ssh(1), sshd(8)
 
 license
        the unlicense (public domain).
