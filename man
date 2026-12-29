@@ -227,16 +227,17 @@ transports
               retry_pause: duration   optional; wait after a failed
                                       handshake
 
-       shape  hides the tls handshake inside of a stream, which shows in the
-              sizes and the order of what is sent. both sides need the same
-              type; each shapes what it sends by its own settings. ranges
-              are min-max, a new random value each time.
+       shape  changes the sizes and the order in which the tls handshake
+              inside of a stream shows. a classifier trained on shaped
+              streams still finds them. both sides need the same type; each
+              shapes what it sends by its own settings. ranges are min-max, a
+              new random value each time.
               type: none              default
               type: pad               makes the first writes longer
                 writes: n             how many of them
                 size: 1000-4000       shorter ones are padded to this
                 extra: 500-4000       this is added to longer ones
-              type: cover             looks like a page being loaded
+              type: cover             requests and padded answers first
                 first: 4096           shape so many bytes of each side
                 up: 100-900           the client sends them in pieces of
                 up_pause: 5ms-25ms    this size with these pauses, the
