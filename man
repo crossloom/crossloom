@@ -111,10 +111,17 @@ transports
                   window: n
                   keepalive: duration optional
                   handshake_timeout: duration
-                                      optional, 0 waits forever
-              the algorithms sntrup761, umac, zlib and diffie-hellman are
-              offered as openssh does, but the builtin server closes the
-              connection if a client insists on one.
+                                      optional, 0 waits forever. up to 4s
+                                      are added, as sshd does
+                  max_startups: start:rate:full
+                                      optional, no limit without it. see
+                                      MaxStartups in sshd_config(5)
+                  penalties: bool     optional, false. PerSourcePenalties of
+                                      sshd_config(5) with default values
+              to wrong clients the builtin server answers like sshd with pam.
+              the limits sshd has by default are handshake_timeout: 120s,
+              max_startups: 10:30:100 and penalties: true. a client that logs
+              in with compression is disconnected.
 
               for sshd, a user with this line in authorized_keys can only
               open streams:

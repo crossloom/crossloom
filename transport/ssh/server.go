@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -97,6 +98,8 @@ type builtinSettings struct {
 	Window           uint32             `json:"window"`
 	HandshakeTimeout crossloom.Duration `json:"handshake_timeout"`
 	Keepalive        crossloom.Duration `json:"keepalive"`
+	MaxStartups      string             `json:"max_startups"`
+	Penalties        bool               `json:"penalties"`
 }
 
 type builtin struct {
@@ -104,6 +107,7 @@ type builtin struct {
 	host    string
 	port    uint32
 	config  *ssh.ServerConfig
+	limits  *limits
 	ln      net.Listener
 	streams chan net.Conn
 	closed  chan struct{}
@@ -137,19 +141,14 @@ func (l *builtin) init(raw json.RawMessage) error {
 	if _, err := os.Stat(l.AuthorizedKeys); err != nil {
 		return err
 	}
+	if l.limits, err = newLimits(l.MaxStartups, l.Penalties); err != nil {
+		return err
+	}
 	l.config = &ssh.ServerConfig{
 		Config:            ssh.Config{OpenSSH: true, ChannelWindow: l.Window},
 		PublicKeyCallback: l.authorize,
-		// sshd offers these by default and pam takes its time to refuse
-		PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
-			return nil, refusePassword()
-		},
-		KeyboardInteractiveCallback: func(_ ssh.ConnMetadata, ask ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
-			if _, err := ask("", "", []string{"Password: "}, []bool{false}); err != nil {
-				return nil, err
-			}
-			return nil, refusePassword()
-		},
+		// sshd offers this by default
+		PasswordCallback: ssh.RefusePassword,
 	}
 	for _, f := range l.HostKeys {
 		pem, err := os.ReadFile(f)
@@ -168,11 +167,6 @@ func (l *builtin) init(raw json.RawMessage) error {
 }
 
 var errDenied = errors.New("permission denied")
-
-func refusePassword() error {
-	time.Sleep(1500*time.Millisecond + rand.N(time.Second))
-	return errDenied
-}
 
 func (l *builtin) authorize(m ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 	if m.User() != l.User {
@@ -212,6 +206,11 @@ func (l *builtin) accept() {
 		}
 		if err != nil {
 			time.Sleep(50 * time.Millisecond)
+			continue
+		}
+		if !l.limits.start(c) {
+			_, _ = io.WriteString(c, "Not allowed at this time\r\n")
+			c.Close()
 			continue
 		}
 		go l.serve(c)
@@ -256,10 +255,12 @@ func (l *builtin) isClosed() bool {
 func (l *builtin) serve(nc net.Conn) {
 	defer nc.Close()
 	if l.HandshakeTimeout > 0 {
-		_ = nc.SetDeadline(time.Now().Add(time.Duration(l.HandshakeTimeout)))
+		// sshd adds as much
+		_ = nc.SetDeadline(time.Now().Add(time.Duration(l.HandshakeTimeout) + rand.N(4*time.Second)))
 	}
 	c := &serverConn{link: newLink(nc)}
 	conn, chans, reqs, err := ssh.NewServerConn(nc, l.config)
+	l.limits.end(nc, err, l.User)
 	if err != nil {
 		return
 	}
