@@ -1,7 +1,7 @@
 github.com/crossloom/croll v0.2026.1223 h1:+U9b8wmpLodyU50nXZ2SzwymZmIVpS89snyqiP1X4C8=
 github.com/crossloom/croll v0.2026.1223/go.mod h1:h+6FKaR8ehZEU3Zd0sSVn7PmNonimqhcd7tT0IXk9PM=
-github.com/crossloom/crossloom v0.2026.1229 h1:8dCvC5ErVM7h0mkmnT200mHKGqkyXyylSzu3qneQAEY=
-github.com/crossloom/crossloom v0.2026.1229/go.mod h1:dlmGyFa3KWg3Ww7YMzbEPvQtDMiJRYiVsHhhY2k1q1c=
+github.com/crossloom/crossloom v0.2026.1230 h1:WTu0+MG/cYDsvgeF0XcXp/uqn3eqSSMdV+hTuA+2baE=
+github.com/crossloom/crossloom v0.2026.1230/go.mod h1:dlmGyFa3KWg3Ww7YMzbEPvQtDMiJRYiVsHhhY2k1q1c=
 github.com/google/btree v1.1.2 h1:xf4v41cLI2Z6FxbKm+8Bu+m8ifhj15JuZ9sa0jZCMUU=
 github.com/google/btree v1.1.2/go.mod h1:qOPhT0dTNdNzV6Z/lhRX0YXUafgPLFUh+gZMl761Gm4=
 golang.org/x/exp v0.0.0-20250711185948-6ae5c78190dc h1:TS73t7x3KarrNd5qAipmspBDS1rkMcgVG/fS1aRb4Rc=
