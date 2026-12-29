@@ -1,3 +1,9 @@
+github.com/crossloom/crossloom v0.0.0-20261229101639-7e0f68d64cc6 h1:wrRCReqfTOc7H2eaS/Ug64XwGGC9XDa/l5bR3DGKLzc=
+github.com/crossloom/crossloom v0.0.0-20261229101639-7e0f68d64cc6/go.mod h1:dlmGyFa3KWg3Ww7YMzbEPvQtDMiJRYiVsHhhY2k1q1c=
+github.com/crossloom/crossloom/transport/h2 v0.0.0-20261229101639-7e0f68d64cc6 h1:hm+2mVVMyrCn5/XXtXvCIx3FE9f/Smzu7nDq+mBPXF0=
+github.com/crossloom/crossloom/transport/h2 v0.0.0-20261229101639-7e0f68d64cc6/go.mod h1:23T6LnZcHrpGwNopefMcCb+3ZpTc18m2dxK1pCA/0tc=
+github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4 h1:b4Cv2bKqTud6HMeRUOK6O2Jz17snAlzW4m1FQHd8mSI=
+github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4/go.mod h1:/8JK97q45+JVMZ2WFr4oeuH0fFA4bYt51oisyQAypaA=
 github.com/klauspost/compress v1.20.1 h1:T7kKElXUMXrUJ2E9QhQhxFtcK5rPyLdsGZvdbLMPdiQ=
 github.com/klauspost/compress v1.20.1/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/molecule-man/go-brrr v1.2.0 h1:dOJU45BC3Gc2WXoxAW0rgCAgVuu2gruAOGncfieA0Jw=
@@ -10,3 +16,7 @@ golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=
 golang.org/x/net v0.65.0/go.mod h1:ZX1VKpGHFtZWlJzoohc4zR6CQMLvEsAdDFWxAOLWRwQ=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=
 golang.org/x/sys v0.51.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
+golang.org/x/text v0.45.0 h1:cld7bVBlRl50y3P0xk8sJHwwJGrV9w1Nl2dBJV9SHvs=
+golang.org/x/text v0.45.0/go.mod h1:HyjXI45nxFL2/k49Jgo8aVuS9htpab6JRFtRaNntmaU=
+golang.org/x/tools v0.53.0 h1:T3bIVp3zjHG9/aEiFk6BXxFh5/Vcbk7JA5hRq1cG8IU=
+golang.org/x/tools v0.53.0/go.mod h1:vg+Vrb7y5mTTtxZLTdbTK8G745wcaLcsCtgCWgQONCI=

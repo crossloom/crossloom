@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/crossloom/croll v0.0.0-20261223060403-a28d7ebced83
-	github.com/crossloom/crossloom v0.0.0-20261229095714-97f5491c4c7c
+	github.com/crossloom/crossloom v0.0.0-20261229101639-7e0f68d64cc6
 	golang.org/x/sys v0.50.0
 	gvisor.dev/gvisor v0.0.0-20261213122542-94651f209229
 )
