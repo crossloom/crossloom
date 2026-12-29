@@ -3,17 +3,20 @@ module github.com/crossloom/crossloom/cmd/crossloom
 go 1.27.4
 
 require (
-	github.com/crossloom/crossloom v0.0.0-20261229103907-7c914e7daa65
-	github.com/crossloom/crossloom/inbound/tun v0.0.0-20261229103907-7c914e7daa65
-	github.com/crossloom/crossloom/transport/h2 v0.0.0-20261229103907-7c914e7daa65
-	github.com/crossloom/crossloom/transport/h2/utls v0.0.0-20261229103907-7c914e7daa65
-	github.com/crossloom/crossloom/transport/ssh v0.0.0-20261229103907-7c914e7daa65
+	github.com/crossloom/crossloom v0.0.0-20261229104524-504d712f29e7
+	github.com/crossloom/crossloom/inbound/tun v0.0.0-20261229104524-504d712f29e7
+	github.com/crossloom/crossloom/transport/h2 v0.0.0-20261229104524-504d712f29e7
+	github.com/crossloom/crossloom/transport/h2/spectre v0.0.0-20261229104524-504d712f29e7
+	github.com/crossloom/crossloom/transport/h2/utls v0.0.0-20261229104524-504d712f29e7
+	github.com/crossloom/crossloom/transport/ssh v0.0.0-20261229104524-504d712f29e7
 )
 
 require (
 	github.com/crossloom/croll v0.0.0-20261223060403-a28d7ebced83 // indirect
 	github.com/crossloom/crypto v0.0.0-20261229094757-6e3a458216de // indirect
 	github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4 // indirect
+	github.com/crossloom/spectre v0.0.0-20261229102812-34f7a295bd15 // indirect
+	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/google/btree v1.1.2 // indirect
 	github.com/klauspost/compress v1.20.1 // indirect
 	github.com/molecule-man/go-brrr v1.2.0 // indirect
