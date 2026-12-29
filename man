@@ -337,7 +337,11 @@ build
        requires go 1.27+.
               go tool mage            bin/crossloom
               go tool mage tun        bin/crossloom with tun
+              go tool mage full       bin/crossloom with every module
        TAGS adds build tags, comma separated.
+
+       modules with dependencies of their own have their own go.mod:
+       inbound/tun, cmd/crossloom. go.work joins them in this repository.
 
        a module registers itself in init() and is imported blank from
        cmd/crossloom, behind a build tag if optional.

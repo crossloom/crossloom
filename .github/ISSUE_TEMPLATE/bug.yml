@@ -13,7 +13,7 @@ body:
     id: env
     attributes:
       label: environment
-      placeholder: os, arch, go version, build tags (default or crossloom_tun)
+      placeholder: os, arch, go version, build tags
     validations:
       required: true
   - type: textarea

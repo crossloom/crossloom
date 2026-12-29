@@ -16,23 +16,20 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache-dependency-path: "**/go.sum"
       - run: test -z "$(gofmt -l .)"
-      - run: go vet ./...
-      - run: go vet -tags with_tun ./...
-      - run: GOOS=darwin go vet -tags with_tun ./...
-      - run: GOOS=windows go vet -tags with_tun ./...
-      - name: default build has no tun
+      - run: go tool mage vet
+      - name: default build has only our modules
         run: |
           go tool mage
-          if bin/crossloom modules | grep -qw tun; then
-            echo 'the default binary registered the tun inbound' >&2
+          bin/crossloom modules
+          if go list -deps -f '{{with .Module}}{{.Path}}{{end}}' ./cmd/crossloom | grep -Ev '^(github.com/crossloom/.*|golang.org/x/.*|go.yaml.in/yaml/v3)?$'; then
+            echo 'the default binary links a foreign module' >&2
             exit 1
           fi
-          if go list -deps ./cmd/crossloom | grep -Fx 'github.com/crossloom/crossloom/inbound/tun'; then
-            echo 'the default binary links the tun inbound' >&2
-            exit 1
-          fi
-      - name: tun build
+      - name: full build
         run: |
-          go tool mage tun
+          go tool mage full
           bin/crossloom modules | grep -w tun
+      - name: modules build outside the workspace
+        run: cd cmd/crossloom && GOWORK=off go build -tags with_tun -o /dev/null .

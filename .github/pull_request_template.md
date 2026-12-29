@@ -8,7 +8,6 @@ problem solved or design reason.
 
 ## verification
 
-- `go vet ./...`
-- `go vet -tags with_tun ./...`
-- `go tool mage`
+- `go tool mage vet`
+- `go tool mage full`
 - runtime checks performed (os, arch, clients used)
