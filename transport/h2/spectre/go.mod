@@ -3,8 +3,8 @@ module github.com/crossloom/crossloom/transport/h2/spectre
 go 1.27.4
 
 require (
-	github.com/crossloom/crossloom v0.0.0-20261229115854-448decd2fd85
-	github.com/crossloom/crossloom/transport/h2 v0.0.0-20261229115854-448decd2fd85
+	github.com/crossloom/crossloom v0.0.0-20261229122742-2338f3e66062
+	github.com/crossloom/crossloom/transport/h2 v0.0.0-20261229122742-2338f3e66062
 	github.com/crossloom/spectre v0.2026.1229
 )
 
