@@ -3,6 +3,6 @@ module github.com/crossloom/crossloom/transport/h2
 go 1.27.4
 
 require (
-	github.com/crossloom/crossloom v0.0.0-20261229114421-50d946196e74
+	github.com/crossloom/crossloom v0.0.0-20261229115854-448decd2fd85
 	github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4
 )
