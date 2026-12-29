@@ -16,8 +16,8 @@ github.com/crossloom/crypto v0.0.0-20261229114339-1f25ef00e103 h1:U+lHhgonCsGZSt
 github.com/crossloom/crypto v0.0.0-20261229114339-1f25ef00e103/go.mod h1:l54u0m9TjbiNY14sSz4yvURRqI/uXRkAWiyPdIIFYWk=
 github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4 h1:b4Cv2bKqTud6HMeRUOK6O2Jz17snAlzW4m1FQHd8mSI=
 github.com/crossloom/maquiladora v0.0.0-20261227165914-0f1c7ab4b8e4/go.mod h1:/8JK97q45+JVMZ2WFr4oeuH0fFA4bYt51oisyQAypaA=
-github.com/crossloom/spectre v0.0.0-20261229113947-07804b458999 h1:OpbsytgROtDROEsBRatcpX+lVJbVOvcozCyRpZ+WaiA=
-github.com/crossloom/spectre v0.0.0-20261229113947-07804b458999/go.mod h1:sm+W/GTPvdxX3MS9OYxyT7sJNWf4J9yZj8KgcIM0FVI=
+github.com/crossloom/spectre v0.2026.1229 h1:HaZS6uhsB2WGUr1h0rGzDK2F9B/j56BqEollwcLuej0=
+github.com/crossloom/spectre v0.2026.1229/go.mod h1:sm+W/GTPvdxX3MS9OYxyT7sJNWf4J9yZj8KgcIM0FVI=
 github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5MLg=
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/google/btree v1.1.2 h1:xf4v41cLI2Z6FxbKm+8Bu+m8ifhj15JuZ9sa0jZCMUU=
