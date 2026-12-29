@@ -37,4 +37,4 @@ jobs:
           grep -w ssh modules
           grep -w h2 modules
       - name: modules build outside the workspace
-        run: cd cmd/crossloom && GOWORK=off go build -tags with_tun,with_ssh,with_h2,with_utls -o /dev/null .
+        run: cd cmd/crossloom && GOWORK=off go build -tags with_tun,with_ssh,with_h2,with_utls,with_spectre -o /dev/null .

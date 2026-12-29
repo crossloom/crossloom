@@ -133,6 +133,7 @@ func (p *Pool) pick() (*conn, *attempt, error) {
 	p.conns = slices.DeleteFunc(p.conns, func(c *conn) bool {
 		select {
 		case <-c.Done():
+			go c.Close()
 			return true
 		default:
 			return false

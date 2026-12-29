@@ -142,6 +142,16 @@ transports
                                       close it if it stays silent
                   connections, handshakes, handshake_timeout, retry_pause:
                                       see connection pool
+                type: spectre         build tag with_spectre. the network
+                                      code of a browser, see spectre(3).
+                                      on linux the binary then needs glibc
+                  browser: chromium
+                  library: path       optional; else it is downloaded on
+                                      the first connection
+                  cache: path         optional; where to
+                  ca: path            optional, as for utls
+                  connections, handshakes, handshake_timeout, retry_pause:
+                                      see connection pool
               listener:
                 path: /path           a trailing slash covers everything
                                       below it
@@ -550,12 +560,13 @@ build
               go tool mage ssh        bin/crossloom with ssh
               go tool mage h2         bin/crossloom with h2 and its utls
                                       client
-              go tool mage full       bin/crossloom with every module
+              go tool mage full       bin/crossloom with every module. needs
+                                      glibc on linux
        TAGS adds build tags, comma separated.
 
        modules with dependencies of their own have their own go.mod:
        inbound/tun, transport/ssh, transport/h2, transport/h2/utls,
-       cmd/crossloom. go.work joins them in this repository.
+       transport/h2/spectre, cmd/crossloom. go.work joins them in this repository.
 
        transport/h2/utls/profile has the recorded browsers.
        transport/h2/utls/fingerprint records them and our client, and
@@ -566,7 +577,7 @@ build
        cmd/crossloom, behind a build tag if optional.
 
 see also
-       croll(3), maquiladora(3), ssh(1), sshd(8)
+       croll(3), maquiladora(3), spectre(3), ssh(1), sshd(8)
 
 license
        the unlicense (public domain).
