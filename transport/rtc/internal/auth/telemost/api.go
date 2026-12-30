@@ -1,0 +1,68 @@
+// package telemost is the auth provider for the Yandex Telemost service
+package telemost
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+
+	"github.com/crossloom/crossloom/transport/rtc/internal/uuid"
+
+	"github.com/crossloom/crossloom/transport/rtc/internal/auth"
+)
+
+const defaultAPIURL = "https://cloud-api.yandex.ru/telemost_front/v2/telemost"
+
+var ErrAPI = errors.New("api error")
+
+// describes the connection metadata returned by the Telemost API
+type ConnectionInfo struct {
+	RoomID       string `json:"room_id"`
+	PeerID       string `json:"peer_id"`
+	Credentials  string `json:"credentials"`
+	ClientConfig struct {
+		MediaServerURL string `json:"media_server_url"`
+	} `json:"client_configuration"`
+}
+
+func (p Provider) apiURL() string {
+	if p.apiBase == "" {
+		return defaultAPIURL
+	}
+	return p.apiBase
+}
+
+// fetches connection metadata for the given Telemost room URL
+func (p Provider) connectionInfo(
+	ctx context.Context, client *http.Client, roomURL, displayName string,
+) (ConnectionInfo, error) {
+	u := fmt.Sprintf("%s/conferences/%s/connection", p.apiURL(), url.QueryEscape(roomURL))
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, http.NoBody)
+	if err != nil {
+		return ConnectionInfo{}, fmt.Errorf("failed to create request: %w", err)
+	}
+
+	q := req.URL.Query()
+	q.Add("next_gen_media_platform_allowed", "true")
+	q.Add("display_name", displayName)
+	q.Add("waiting_room_supported", "true")
+	req.URL.RawQuery = q.Encode()
+
+	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:149.0) Gecko/20100101 Firefox/149.0")
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Client-Instance-Id", uuid.New())
+	req.Header.Set("X-Telemost-Client-Version", "187.1.0")
+	req.Header.Set("Idempotency-Key", uuid.New())
+	req.Header.Set("Origin", "https://telemost.yandex.ru")
+	req.Header.Set("Referer", "https://telemost.yandex.ru/")
+
+	info, err := auth.DoJSON[ConnectionInfo](client, req, ErrAPI)
+	if err != nil {
+		return ConnectionInfo{}, fmt.Errorf("telemost api: %w", err)
+	}
+	return info, nil
+}

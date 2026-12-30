@@ -13,7 +13,7 @@ modern modular proxy protocol with explicit, easy configuration, a flexible api 
 ## road
 
 - [x] base
-- [x] ssh and h2 transports
+- [x] ssh, h2 and rtc transports
 - [ ] more transports
 - [x] add [croll](https://github.com/crossloom/croll) as an alternative to gvisor
 - [ ] replace gvisor with croll

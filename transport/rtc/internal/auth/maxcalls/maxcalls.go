@@ -1,0 +1,274 @@
+// package maxcalls is the auth provider for calls of the MAX messenger (VK)
+package maxcalls
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/crossloom/crossloom/transport/rtc/internal/auth"
+	"github.com/crossloom/crossloom/transport/rtc/internal/protect"
+)
+
+const (
+	defaultAPIBase = "https://calls.okcdn.ru"
+	// the calls SDK's public application key, sent with every fb.do call of the
+	// web client
+	applicationKey = "CNHIJPLGDIHBABABA"
+	// the web client's, as its SDK names it to the API
+	clientVersion = "26.10.3"
+	webOrigin     = "https://web.max.ru"
+	userAgent     = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 " +
+		"(KHTML, like Gecko) Version/18.6 Safari/605.1.15"
+
+	methodAnonymLogin = "auth.anonymLogin"
+	methodJoinByLink  = "vchat.joinConversationByLink"
+	fieldSessionKey   = "session_key"
+	strTrue           = "true"
+
+	joinPath    = "/joincall/"
+	requestWait = 20 * time.Second
+	bodyLimit   = 1 << 20
+)
+
+var (
+	ErrTokenRequired    = errors.New("maxcalls: a calls session key or token is required")
+	ErrJoinLinkRequired = errors.New("maxcalls: a join link (https://max.ru/joincall/<hash>) is required")
+	ErrAPI              = errors.New("maxcalls: api")
+	ErrNoSessionKey     = errors.New("maxcalls: the login answered no session key")
+	ErrNoEndpoint       = errors.New("maxcalls: the join answered no endpoint")
+	ErrInvalidEndpoint  = errors.New("maxcalls: the join endpoint is not a wss URL")
+	ErrNoUserID         = errors.New("maxcalls: no user id in the login or the join")
+	ErrBadUserID        = errors.New("maxcalls: a user id is neither a number nor a decimal string")
+)
+
+// an answer of the calls API that names an error
+type APIError struct {
+	Method string
+	Code   int
+	Msg    string
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("maxcalls: %s: api error %d (%s)", e.Method, e.Code, e.Msg)
+}
+
+type Provider struct {
+	// the calls API; empty is the production one
+	APIBase string
+}
+
+func (Provider) Engine() string { return "max" }
+
+func (Provider) DefaultServiceURL() string { return "" }
+
+func (p Provider) Issue(ctx context.Context, cfg auth.Config) (auth.Credentials, error) {
+	if cfg.Token == "" {
+		return auth.Credentials{}, ErrTokenRequired
+	}
+	hash := joinHash(cfg.RoomURL)
+	if hash == "" {
+		return auth.Credentials{}, ErrJoinLinkRequired
+	}
+	resolver := cfg.Resolver
+	if resolver == nil {
+		resolver = protect.NewResolver(cfg.DNSServer)
+	}
+	client := protect.NewHTTPClient(resolver)
+	ctx, cancel := context.WithTimeout(ctx, requestWait)
+	defer cancel()
+
+	sessionKey, uid := cfg.Token, int64(0)
+	if isCallsToken(cfg.Token) {
+		session, err := p.anonymLogin(ctx, client, cfg.Token, deviceID(cfg.Name))
+		if err != nil {
+			return auth.Credentials{}, err
+		}
+		sessionKey, uid = session.SessionKey, int64(session.UID)
+	}
+	join, err := p.joinByLink(ctx, client, sessionKey, hash)
+	if err != nil {
+		return auth.Credentials{}, err
+	}
+	endpoint, err := url.Parse(join.Endpoint)
+	if err != nil || endpoint.Scheme != "wss" || endpoint.Host == "" {
+		return auth.Credentials{}, ErrInvalidEndpoint
+	}
+	if uid == 0 {
+		// a session key names no uid of its own; the join's endpoint does
+		uid, _ = strconv.ParseInt(endpoint.Query().Get("userId"), 10, 64)
+	}
+	if uid <= 0 {
+		return auth.Credentials{}, ErrNoUserID
+	}
+	return auth.Credentials{
+		URL:   join.Endpoint,
+		Token: join.Token,
+		Extra: map[string]string{
+			"turnUrl":        strings.Join(join.TURN.URLs, ","),
+			"turnUsername":   join.TURN.Username,
+			"turnCredential": join.TURN.Credential,
+			"stunUrl":        strings.Join(join.STUN.URLs, ","),
+			"userId":         strconv.FormatInt(uid, 10),
+		},
+	}, nil
+}
+
+type session struct {
+	UID        flexInt64 `json:"uid"`
+	SessionKey string    `json:"session_key"`
+}
+
+// an id the calls API sends as a JSON number or, as auth.anonymLogin does, as a
+// decimal number in quotes ("uid":"512...")
+type flexInt64 int64
+
+// takes a number, or else a quoted decimal string
+func (n *flexInt64) UnmarshalJSON(data []byte) error {
+	var number int64
+	if err := json.Unmarshal(data, &number); err == nil {
+		*n = flexInt64(number)
+		return nil
+	}
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return ErrBadUserID
+	}
+	number, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return ErrBadUserID
+	}
+	*n = flexInt64(number)
+	return nil
+}
+
+type joinAnswer struct {
+	Endpoint string `json:"endpoint"`
+	Token    string `json:"token"`
+	TURN     struct {
+		URLs       []string `json:"urls"`
+		Username   string   `json:"username"`
+		Credential string   `json:"credential"`
+	} `json:"turn_server"`
+	STUN struct {
+		URLs []string `json:"urls"`
+	} `json:"stun_server"`
+}
+
+func (p Provider) anonymLogin(ctx context.Context, client *http.Client, token, device string) (session, error) {
+	var s session
+	sessionData, err := json.Marshal(map[string]any{
+		"version": 3, "device_id": device, "client_version": clientVersion,
+		"client_type": "SDK_JS", "auth_token": token,
+	})
+	if err != nil {
+		return s, fmt.Errorf("maxcalls: session data: %w", err)
+	}
+	if err := p.call(ctx, client, methodAnonymLogin, url.Values{"session_data": {string(sessionData)}}, &s); err != nil {
+		return s, err
+	}
+	if s.SessionKey == "" {
+		return s, ErrNoSessionKey
+	}
+	return s, nil
+}
+
+// joins the call behind a join link and answers its connection
+func (p Provider) joinByLink(ctx context.Context, client *http.Client, sessionKey, hash string) (joinAnswer, error) {
+	var j joinAnswer
+	err := p.call(ctx, client, methodJoinByLink, url.Values{
+		fieldSessionKey: {sessionKey}, "joinLink": {hash}, "isVideo": {strTrue}, "isAudio": {strTrue},
+	}, &j)
+	if err != nil {
+		return j, err
+	}
+	if j.Endpoint == "" {
+		return j, ErrNoEndpoint
+	}
+	return j, nil
+}
+
+func (p Provider) call(ctx context.Context, client *http.Client, method string, form url.Values, out any) error {
+	form.Set("method", method)
+	form.Set("format", "JSON")
+	form.Set("application_key", applicationKey)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.apiBase()+"/fb.do", strings.NewReader(form.Encode()))
+	if err != nil {
+		return fmt.Errorf("maxcalls: %s: build request: %w", method, err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", webOrigin)
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("maxcalls: %s: %w", method, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("maxcalls: %s: %w", method, protect.StatusError(ErrAPI, resp, bodyLimit))
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, bodyLimit))
+	if err != nil {
+		return fmt.Errorf("maxcalls: %s: read: %w", method, err)
+	}
+	var envelope struct {
+		Code int    `json:"error_code"`
+		Msg  string `json:"error_msg"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return fmt.Errorf("maxcalls: %s: %w: not JSON", method, ErrAPI)
+	}
+	if envelope.Code != 0 || envelope.Msg != "" {
+		return &APIError{Method: method, Code: envelope.Code, Msg: envelope.Msg}
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("maxcalls: %s: %w: %w", method, ErrAPI, err)
+	}
+	return nil
+}
+
+func (p Provider) apiBase() string {
+	if p.APIBase != "" {
+		return p.APIBase
+	}
+	return defaultAPIBase
+}
+
+// the hash a join link ends in, or the hash given bare
+func joinHash(room string) string {
+	room = strings.TrimSpace(room)
+	if i := strings.LastIndex(room, joinPath); i >= 0 {
+		room = room[i+len(joinPath):]
+	}
+	if j := strings.IndexAny(room, "/?#"); j >= 0 {
+		room = room[:j]
+	}
+	if strings.ContainsAny(room, ":@ ") {
+		return ""
+	}
+	return room
+}
+
+// says the token is the web client's calls token
+func isCallsToken(token string) bool {
+	return strings.HasPrefix(token, "An_") || strings.HasPrefix(token, "$")
+}
+
+// the device the login names: the caller's name, or a fresh one
+func deviceID(name string) string {
+	if name != "" {
+		return name
+	}
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}

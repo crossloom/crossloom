@@ -224,6 +224,134 @@ transports
               and keepalive_requests and keepalive_time as high as they go:
               nginx closes a connection when they are reached.
 
+       rtc    build tag with_rtc. the service of a video call carries the data:
+              both ends join one room as guests and send it as the media or
+              the data channel messages of a call. the server needs no open
+              port. ported from olcrtc; loomrtc is the inbound and the
+              outbound that talk to olcrtc itself.
+              dialer:
+                see room, and
+                key: hex              64 digits, one of those of the listener
+                server_key: hex       optional; take only the server with
+                                      this key
+                connections, handshakes, handshake_timeout, retry_pause:
+                                      see connection pool. a connection is a
+                                      participant of the room. a stream waits
+                                      handshake_timeout at most while the
+                                      connection to the room is made again
+              listener:
+                see room, and
+                keys: [hex]           or
+                keys_file: path       one per line, # comments. it is read
+                                      again when it changes: the streams of
+                                      removed keys end. a bad file changes
+                                      nothing
+                identity_file: path   optional; made on the first start. the
+                                      log then has the server_key of the
+                                      dialer
+                retry_pause: duration wait before joining again when the room
+                                      or the service is gone
+              a room takes up to 128 participants with a key. a stream with
+              one side closed ends when the other is silent for a minute or
+              two.
+
+       room   of rtc and loomrtc. both sides need the same service, channel,
+              channel_id and traffic.
+              service: {type, settings}
+              type: jitsi             any jitsi meet without accounts
+                room: https://host/name
+              type: telemost
+                room: number          or the link
+              type: wbstream
+                room: id
+                token: string         optional; of an account. guests can not
+                                      use datachannel
+              type: salutejazz
+                room: code:password
+              type: vkcalls
+                room: https://vk.ru/call/join/id
+                token: string         optional; of an account
+              type: vkteams
+                room: https://calls.myteam.mail.ru/join/id
+              type: max               each side needs its own account
+                room: https://max.ru/joincall/id
+                token: string         __oneme_calls_auth_token in the local
+                                      storage of web.max.ru
+              type: mtslink
+                room: https://my.mts-link.ru/j/owner/event
+              type: dion              a meeting with guest access
+                room: https://dion.vc/event/name
+              type: ktalk             a room with guest access
+                room: https://space.ktalk.ru/name
+              type: bitrix24          the server is the host of the call
+                room: https://portal.bitrix24.ru/video/name
+                pair_file: path       server; {"call_token", "user_token"} of
+                                      the host as json, mode 0600, or
+                pair_url: https://... server; answers a post of {"room"} with
+                                      the same and "reuse_secs"
+                pair_key: string      with it; sent in x-olcrtc-pair-key
+                guest_file: path      optional, client; keeps the guest for
+                                      the next start
+              type: direct            a livekit server
+                engine: livekit
+                url: wss://host
+                token: string         for this end; connections must be 1
+              channel: {type, settings}
+              type: datachannel       no settings. fastest
+              type: vp8channel        frames that look like vp8, or vp9 for
+                                      mtslink
+                fps: 60               this and batch_size bound the speed,
+                batch_size: 64        these are about 28 Mbit/s
+              type: seichannel        sei units of an h264 video
+                fps: 30
+                batch_size: 64
+                fragment_size: 900
+                ack_timeout: 2s
+              type: videochannel      pictures. a few kbit/s
+                fps: 30
+                codec: {type, settings}
+                type: qrcode
+                  width: 1920
+                  height: 1080
+                  size: n             optional; bytes in one, else as many as
+                                      fit
+                  recovery: low       medium, high or highest
+                type: tile            1080x1080
+                  module: 4           pixels of a square, 1-270
+                  parity: 20          percent of reed-solomon data, 0-200
+              the numbers are the ones olcrtc recommends, there are no
+              defaults. by service:
+              datachannel             jitsi, salutejazz, max, ktalk,
+                                      bitrix24, wbstream with a token, direct
+              vp8channel              jitsi, telemost, wbstream, vkcalls,
+                                      vkteams, mtslink, dion, direct
+              seichannel              jitsi, wbstream, direct
+              videochannel            jitsi, telemost, wbstream, vkteams,
+                                      direct
+              channel_id: string      optional; ends with another one are not
+                                      heard
+              dns: host:port          optional; more with commas. the system
+                                      resolver is used without it and when
+                                      they do not answer
+              dtls: name              optional; off, or
+                                      chrome-linux-138-compat-v1 for its
+                                      client hello
+              ice                     optional
+                local_ip: ip          use this address only
+                ports: low-high       local udp ports, at least 100
+              liveness                optional; the room is joined again after
+                interval: 10s         so many unanswered pings. all three are
+                timeout: 15s          required. these are used without it, for
+                failures: 4           vp8channel with timeout: 45s
+              traffic                 optional
+                max_size: n           bytes of a message
+                min_delay: duration   a random pause before each
+                max_delay: duration
+              session_time: duration  optional; leave the room after this and
+                                      join it again. the client keeps its old
+                                      streams until they end, the server
+                                      does not
+
        connection pool
               settings of dialers that carry many streams per connection.
               a stream goes to the least busy connection. while all are
@@ -346,6 +474,15 @@ inbounds
                                               proxy-authorization password
                                               is the user key
 
+       loomrtc
+              build tag with_rtc. a server for clients of olcrtc.
+              the settings of the rtc listener, and
+              auth: bool                      optional; the key is the user
+                                              key
+              request_timeout: duration       optional, 0 waits forever
+              udp_timeout: duration           optional; ends a silent udp
+                                              flow, 0 never
+
        tun    build tag with_tun. tcp and udp over ipv4 and ipv6 from a tun
               device, in a userspace stack. each udp 5-tuple is a
               connection. the tcp handshake completes after the outbound
@@ -420,6 +557,18 @@ outbounds
                                               the status arrives. a
                                               rejection then closes the
                                               connection
+
+       loomrtc
+              build tag with_rtc. a client for a server of olcrtc.
+              the settings of the rtc dialer, and
+              link: string                    olcrtc://... instead of service,
+                                              channel, key and server_key
+              udp_timeout: duration           optional; as in the inbound
+              dns_over_tcp: bool              optional; udp to port 53 goes as
+                                              dns over tcp in a stream
+              udp may be lost on the way. seichannel, videochannel, and
+              datachannel of jitsi, max and ktalk do not carry it: use
+              crossloom over rtc then.
 
 routing
        a connection takes the first route whose conditions all match; no
@@ -642,14 +791,15 @@ build
               go tool mage ssh        bin/crossloom with ssh
               go tool mage h2         bin/crossloom with h2 and its utls
                                       client
+              go tool mage rtc        bin/crossloom with rtc and loomrtc
               go tool mage full       bin/crossloom with every module. needs
                                       glibc on linux
        TAGS adds build tags, comma separated.
 
        modules with dependencies of their own have their own go.mod:
        inbound/tun, transport/ssh, transport/h2, transport/h2/utls,
-       transport/h2/spectre, cmd/crossloom. go.work joins them in this
-       repository.
+       transport/h2/spectre, transport/rtc, cmd/crossloom. go.work joins
+       them in this repository.
 
        transport/h2/utls/profile has the recorded browsers.
        transport/h2/utls/fingerprint records them and our client, and

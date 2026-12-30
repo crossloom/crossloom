@@ -14,10 +14,10 @@ var Default = Build
 const module = "github.com/crossloom/crossloom"
 
 // modules with a go.mod of their own, each after those it needs
-var nested = []string{"inbound/tun", "transport/ssh", "transport/h2", "transport/h2/utls", "transport/h2/spectre", "cmd/crossloom"}
+var nested = []string{"inbound/tun", "transport/ssh", "transport/h2", "transport/h2/utls", "transport/h2/spectre", "transport/rtc", "cmd/crossloom"}
 
 // every optional module
-const all = "with_tun,with_ssh,with_h2,with_utls,with_spectre"
+const all = "with_tun,with_ssh,with_h2,with_utls,with_spectre,with_rtc"
 
 // bin/crossloom; $TAGS adds build tags, comma separated
 func Build() error { return build() }
@@ -30,6 +30,9 @@ func Ssh() error { return build("with_ssh") }
 
 // bin/crossloom with the h2 transport and its utls client
 func H2() error { return build("with_h2,with_utls") }
+
+// bin/crossloom with the rtc transport and loomrtc
+func Rtc() error { return build("with_rtc") }
 
 // bin/crossloom with every module
 func Full() error { return build(all) }
