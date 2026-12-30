@@ -3,19 +3,19 @@ module github.com/crossloom/crossloom/cmd/crossloom
 go 1.27.4
 
 require (
-	github.com/crossloom/crossloom v0.2026.1230
-	github.com/crossloom/crossloom/inbound/tun v0.2026.1230
-	github.com/crossloom/crossloom/transport/h2 v0.2026.1230
-	github.com/crossloom/crossloom/transport/h2/spectre v0.2026.1230
-	github.com/crossloom/crossloom/transport/h2/utls v0.2026.1230
-	github.com/crossloom/crossloom/transport/ssh v0.2026.1230
+	github.com/crossloom/crossloom v0.2026.1231
+	github.com/crossloom/crossloom/inbound/tun v0.2026.1231
+	github.com/crossloom/crossloom/transport/h2 v0.2026.1231
+	github.com/crossloom/crossloom/transport/h2/spectre v0.2026.1231
+	github.com/crossloom/crossloom/transport/h2/utls v0.2026.1231
+	github.com/crossloom/crossloom/transport/ssh v0.2026.1231
 )
 
 require (
 	github.com/crossloom/croll v0.2026.1223 // indirect
 	github.com/crossloom/crypto v0.2026.1229 // indirect
 	github.com/crossloom/maquiladora v0.2026.1227 // indirect
-	github.com/crossloom/spectre v0.2026.1230 // indirect
+	github.com/crossloom/spectre v0.2026.1231 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/google/btree v1.1.2 // indirect
 	github.com/klauspost/compress v1.20.1 // indirect
