@@ -38,7 +38,7 @@ func (s *DialerSettings) New(udpTimeout time.Duration) (*Dialer, error) {
 	if err := s.Settings.Check(); err != nil {
 		return nil, err
 	}
-	l, err := s.Common.link(false)
+	l, err := s.Common.link()
 	if err != nil {
 		return nil, err
 	}

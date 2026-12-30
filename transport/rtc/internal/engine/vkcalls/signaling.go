@@ -73,15 +73,6 @@ type clientProfile struct {
 }
 
 var (
-	vkProfile = clientProfile{
-		clientType: "VK", appVersion: "1.1", version: "5",
-		capabilities: "2F7F", origin: "https://vk.com", selfKey: "userId",
-		mediaSettings: map[string]any{
-			"isAudioEnabled": false, "isVideoEnabled": false,
-			"isScreenSharingEnabled": false, "isFastScreenSharingEnabled": false,
-			"isAudioSharingEnabled": false, "isAnimojiEnabled": true,
-		},
-	}
 	vkTeamsProfile = clientProfile{
 		clientType: "VK_TEAMS", appVersion: "0.0.0", version: "6",
 		capabilities: "253F", origin: "https://myteam.mail.ru", selfKey: fieldPeerID,

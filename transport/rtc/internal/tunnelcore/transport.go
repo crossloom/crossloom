@@ -3,7 +3,6 @@ package tunnelcore
 import (
 	"net/netip"
 
-	"github.com/crossloom/crossloom/transport/rtc/internal/auth"
 	"github.com/crossloom/crossloom/transport/rtc/internal/engine"
 	"github.com/crossloom/crossloom/transport/rtc/internal/names"
 	"github.com/crossloom/crossloom/transport/rtc/internal/protect"
@@ -18,8 +17,6 @@ type LinkConfig struct {
 	URL           string
 	Token         string
 	ProviderToken string
-	HostPair      auth.HostPair
-	GuestFile     string
 	ChannelID     string
 	DNSServer     string
 	DTLSProfile   engine.DTLSProfile
@@ -51,8 +48,6 @@ func BuildTransportConfig(base LinkConfig, role LinkRoleConfig) transport.Config
 		URL:                 base.URL,
 		Token:               base.Token,
 		ProviderToken:       base.ProviderToken,
-		HostPair:            base.HostPair,
-		GuestFile:           base.GuestFile,
 		ChannelID:           base.ChannelID,
 		DeviceID:            role.DeviceID,
 		Name:                names.Generate(),

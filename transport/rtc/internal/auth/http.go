@@ -34,17 +34,3 @@ func DoJSON[T any](client *http.Client, req *http.Request, sentinel error) (T, e
 	}
 	return out, nil
 }
-
-// sends req on client and discards the success body
-func Do(client *http.Client, req *http.Request, sentinel error) error {
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("do request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("status: %w", protect.StatusError(sentinel, resp, statusBodyLimit))
-	}
-	return nil
-}

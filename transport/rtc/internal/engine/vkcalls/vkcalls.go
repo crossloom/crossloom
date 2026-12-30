@@ -125,11 +125,6 @@ type generation struct {
 // isDone says whether this attempt was torn down: a failure it raised after
 // that says nothing about the session
 
-// builds a VK Calls session from provider credentials
-func New(_ context.Context, cfg engine.Config) (engine.Session, error) {
-	return newSession(vkProfile, cfg)
-}
-
 func NewTeams(_ context.Context, cfg engine.Config) (engine.Session, error) {
 	return newSession(vkTeamsProfile, cfg)
 }

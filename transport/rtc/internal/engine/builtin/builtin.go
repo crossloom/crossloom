@@ -11,25 +11,19 @@ import (
 	"sync"
 
 	"github.com/crossloom/crossloom/transport/rtc/internal/auth"
-	authBitrix24 "github.com/crossloom/crossloom/transport/rtc/internal/auth/bitrix24"
 	authDion "github.com/crossloom/crossloom/transport/rtc/internal/auth/dion"
 	authJitsi "github.com/crossloom/crossloom/transport/rtc/internal/auth/jitsi"
 	authKtalk "github.com/crossloom/crossloom/transport/rtc/internal/auth/ktalk"
 	authMaxCalls "github.com/crossloom/crossloom/transport/rtc/internal/auth/maxcalls"
 	authMtsLink "github.com/crossloom/crossloom/transport/rtc/internal/auth/mtslink"
-	authSaluteJazz "github.com/crossloom/crossloom/transport/rtc/internal/auth/salutejazz"
 	authTelemost "github.com/crossloom/crossloom/transport/rtc/internal/auth/telemost"
-	authVKCalls "github.com/crossloom/crossloom/transport/rtc/internal/auth/vkcalls"
 	authVkTeams "github.com/crossloom/crossloom/transport/rtc/internal/auth/vkteams"
-	authWBStream "github.com/crossloom/crossloom/transport/rtc/internal/auth/wbstream"
 	"github.com/crossloom/crossloom/transport/rtc/internal/engine"
-	engineBitrix24 "github.com/crossloom/crossloom/transport/rtc/internal/engine/bitrix24"
 	engineDion "github.com/crossloom/crossloom/transport/rtc/internal/engine/dion"
 	"github.com/crossloom/crossloom/transport/rtc/internal/engine/goolom"
 	engineJitsi "github.com/crossloom/crossloom/transport/rtc/internal/engine/jitsi"
 	engineMaxCalls "github.com/crossloom/crossloom/transport/rtc/internal/engine/maxcalls"
 	engineMtsLink "github.com/crossloom/crossloom/transport/rtc/internal/engine/mtslink"
-	engineSaluteJazz "github.com/crossloom/crossloom/transport/rtc/internal/engine/salutejazz"
 	engineVKCalls "github.com/crossloom/crossloom/transport/rtc/internal/engine/vkcalls"
 	"github.com/crossloom/crossloom/transport/rtc/internal/protect"
 )
@@ -63,11 +57,8 @@ type Config struct {
 	URL    string
 	Token  string
 	// an optional pre-issued account token forwarded to the auth provider so it
-	// can act as that account instead of running its guest flow (e.g. a WB
-	// Stream account token)
+	// can act as that account
 	ProviderToken string
-	HostPair      auth.HostPair
-	GuestFile     string
 	// the ICE mode for a room link without a hint of its own, handed to the
 	// auth provider (auth.Config.DefaultICE)
 	DefaultICE string
@@ -105,25 +96,18 @@ func RegisterDefaults() {
 	registerLivekitEngine()
 	engine.Register("goolom", goolom.New)
 	engine.Register("jitsi", engineJitsi.New)
-	engine.Register("salutejazz", engineSaluteJazz.New)
-	engine.Register("vkcalls", engineVKCalls.New)
 	engine.Register("vkteams", engineVKCalls.NewTeams)
 	engine.Register("mtslink", engineMtsLink.New)
 	engine.Register("dion", engineDion.New)
 	engine.Register("max", engineMaxCalls.New)
-	engine.Register("bitrix24", engineBitrix24.New)
-	register("wbstream", authWBStream.Provider{})
 	register("telemost", authTelemost.Provider{})
 	register("jitsi", authJitsi.Provider{})
-	register("salutejazz", authSaluteJazz.New())
-	register("vkcalls", authVKCalls.New())
 	register("vkteams", authVkTeams.New())
 	register("myteam", authVkTeams.New())
 	register("mtslink", authMtsLink.New())
 	register("dion", authDion.New())
 	register("ktalk", authKtalk.New())
 	register("max", authMaxCalls.Provider{})
-	register("bitrix24", authBitrix24.New())
 	register("none", nil)
 }
 
@@ -194,8 +178,6 @@ func resolveCredentials(
 		DNSServer:  cfg.DNSServer,
 		Resolver:   cfg.Resolver,
 		DefaultICE: cfg.DefaultICE,
-		HostPair:   cfg.HostPair,
-		GuestFile:  cfg.GuestFile,
 	}
 
 	issue := func(ctx context.Context) (engine.Credentials, error) {

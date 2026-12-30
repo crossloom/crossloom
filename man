@@ -260,38 +260,21 @@ transports
               service: {type, settings}
               type: jitsi             any jitsi meet without accounts
                 room: https://host/name
-              type: telemost
+              type: telemost          passes next to nothing of the channels
+                                      since october 2026
                 room: number          or the link
-              type: wbstream
-                room: id
-                token: string         optional; of an account. guests can not
-                                      use datachannel
-              type: salutejazz
-                room: code:password
-              type: vkcalls
-                room: https://vk.ru/call/join/id
-                token: string         optional; of an account
               type: vkteams
                 room: https://calls.myteam.mail.ru/join/id
               type: max               each side needs its own account
                 room: https://max.ru/joincall/id
                 token: string         __oneme_calls_auth_token in the local
                                       storage of web.max.ru
-              type: mtslink
+              type: mtslink           a meeting without a waiting room
                 room: https://my.mts-link.ru/j/owner/event
               type: dion              a meeting with guest access
                 room: https://dion.vc/event/name
               type: ktalk             a room with guest access
                 room: https://space.ktalk.ru/name
-              type: bitrix24          the server is the host of the call
-                room: https://portal.bitrix24.ru/video/name
-                pair_file: path       server; {"call_token", "user_token"} of
-                                      the host as json, mode 0600, or
-                pair_url: https://... server; answers a post of {"room"} with
-                                      the same and "reuse_secs"
-                pair_key: string      with it; sent in x-olcrtc-pair-key
-                guest_file: path      optional, client; keeps the guest for
-                                      the next start
               type: direct            a livekit server
                 engine: livekit
                 url: wss://host
@@ -321,13 +304,11 @@ transports
                   parity: 20          percent of reed-solomon data, 0-200
               the numbers are the ones olcrtc recommends, there are no
               defaults. by service:
-              datachannel             jitsi, salutejazz, max, ktalk,
-                                      bitrix24, wbstream with a token, direct
-              vp8channel              jitsi, telemost, wbstream, vkcalls,
-                                      vkteams, mtslink, dion, direct
-              seichannel              jitsi, wbstream, direct
-              videochannel            jitsi, telemost, wbstream, vkteams,
-                                      direct
+              datachannel             jitsi, max, ktalk, direct
+              vp8channel              jitsi, telemost, vkteams, mtslink,
+                                      dion, direct
+              seichannel              jitsi, direct
+              videochannel            jitsi, telemost, vkteams, direct
               channel_id: string      optional; ends with another one are not
                                       heard
               dns: host:port          optional; more with commas. the system

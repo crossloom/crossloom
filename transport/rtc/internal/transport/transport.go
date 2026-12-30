@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/crossloom/crossloom/transport/rtc/internal/auth"
 	"github.com/crossloom/crossloom/transport/rtc/internal/engine"
 	enginebuiltin "github.com/crossloom/crossloom/transport/rtc/internal/engine/builtin"
 	"github.com/crossloom/crossloom/transport/rtc/internal/protect"
@@ -185,11 +184,8 @@ type Config struct {
 	Engine string
 	URL    string
 	Token  string
-	// an optional pre-issued account token forwarded to the auth provider (e.g.
-	// a WB Stream account token)
+	// an optional pre-issued account token forwarded to the auth provider
 	ProviderToken string
-	HostPair      auth.HostPair
-	GuestFile     string
 	ChannelID     string
 	DeviceID      string
 	Name          string
@@ -249,8 +245,6 @@ func (c Config) EngineConfig() enginebuiltin.Config {
 		URL:                 c.URL,
 		Token:               c.Token,
 		ProviderToken:       c.ProviderToken,
-		HostPair:            c.HostPair,
-		GuestFile:           c.GuestFile,
 		DefaultICE:          c.DefaultICE,
 	}
 }

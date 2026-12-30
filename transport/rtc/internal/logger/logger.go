@@ -30,10 +30,6 @@ type factory struct{ mask func(string) string }
 
 func NewPionLoggerFactory() logging.LoggerFactory { return factory{} }
 
-func NewMaskedPionLoggerFactory(mask func(string) string) logging.LoggerFactory {
-	return factory{mask}
-}
-
 func (f factory) NewLogger(scope string) logging.LeveledLogger {
 	return pion{scope: strings.ToLower(scope), mask: f.mask}
 }

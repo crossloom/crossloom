@@ -46,7 +46,7 @@ func (s *ListenerSettings) New(udpTimeout time.Duration) (*Listener, error) {
 	if s.RetryPause == 0 {
 		return nil, errors.New("retry_pause is required")
 	}
-	link, err := s.Common.link(true)
+	link, err := s.Common.link()
 	if err != nil {
 		return nil, err
 	}

@@ -10,7 +10,6 @@ import (
 
 	"github.com/crossloom/crossloom/pkg/crossloom"
 
-	"github.com/crossloom/crossloom/transport/rtc/internal/auth"
 	"github.com/crossloom/crossloom/transport/rtc/internal/control"
 	"github.com/crossloom/crossloom/transport/rtc/internal/engine"
 	"github.com/crossloom/crossloom/transport/rtc/internal/engine/builtin"
@@ -59,38 +58,24 @@ type Common struct {
 type service struct {
 	Room  string `json:"room"`
 	Token string `json:"token"`
-	// of bitrix24, the server
-	PairURL  string `json:"pair_url"`
-	PairKey  string `json:"pair_key"`
-	PairFile string `json:"pair_file"`
-	// of bitrix24, the client
-	GuestFile string `json:"guest_file"`
 	// of direct
 	Engine string `json:"engine"`
 	URL    string `json:"url"`
 }
 
-const (
-	noToken = iota
-	mayToken
-	needsToken
-)
-
-// services by the token they take and, if there is only one, their channel
+// services by whether they need a token and, if there is only one, their
+// channel
 var services = map[string]struct {
-	token   int
+	token   bool
 	channel string
 }{
-	"jitsi": {}, "telemost": {}, "salutejazz": {}, "mtslink": {}, "vkteams": {},
-	"wbstream": {token: mayToken},
-	"vkcalls":  {token: mayToken},
-	"max":      {token: needsToken},
-	"dion":     {channel: "vp8channel"},
-	"ktalk":    {channel: "datachannel"},
-	"bitrix24": {channel: "datachannel"},
+	"jitsi": {}, "telemost": {}, "mtslink": {}, "vkteams": {},
+	"max":   {token: true},
+	"dion":  {channel: "vp8channel"},
+	"ktalk": {channel: "datachannel"},
 }
 
-func (c *Common) link(server bool) (tunnelcore.LinkConfig, error) {
+func (c *Common) link() (tunnelcore.LinkConfig, error) {
 	l := tunnelcore.LinkConfig{
 		ChannelID: c.ChannelID, DNSServer: c.DNS, DTLSProfile: engine.DTLSProfile(c.DTLS),
 		Traffic: transport.TrafficConfig{
@@ -103,7 +88,7 @@ func (c *Common) link(server bool) (tunnelcore.LinkConfig, error) {
 	} else if t.MaxDelay < t.MinDelay {
 		return l, errors.New("traffic: max_delay must not be less than min_delay")
 	}
-	if err := c.service(&l, server); err != nil {
+	if err := c.service(&l); err != nil {
 		return l, fmt.Errorf("service: %w", err)
 	}
 	if err := engine.ValidateDTLSProfile(l.DTLSProfile); err != nil {
@@ -122,7 +107,7 @@ func (c *Common) link(server bool) (tunnelcore.LinkConfig, error) {
 	return l, nil
 }
 
-func (c *Common) service(l *tunnelcore.LinkConfig, server bool) error {
+func (c *Common) service(l *tunnelcore.LinkConfig) error {
 	var s service
 	if err := crossloom.DecodeSettings(c.Service.Settings, &s); err != nil {
 		return err
@@ -131,14 +116,10 @@ func (c *Common) service(l *tunnelcore.LinkConfig, server bool) error {
 	if name == "" {
 		return errors.New("type is required")
 	}
-	pair := auth.HostPair{URL: s.PairURL, Key: s.PairKey, File: s.PairFile}
 	l.Provider, l.RoomURL = name, s.Room
 	if name == "direct" {
 		if s.URL == "" || s.Engine == "" {
 			return errors.New("direct needs engine and url")
-		}
-		if pair != (auth.HostPair{}) || s.GuestFile != "" {
-			return errors.New("pair_url, pair_key, pair_file and guest_file are for bitrix24")
 		}
 		l.Provider, l.Engine, l.URL, l.Token = "none", s.Engine, s.URL, s.Token
 		return nil
@@ -151,20 +132,14 @@ func (c *Common) service(l *tunnelcore.LinkConfig, server bool) error {
 		return errors.New("room is required")
 	case s.Engine != "" || s.URL != "":
 		return errors.New("engine and url are for direct")
-	case s.Token != "" && known.token == noToken:
+	case s.Token != "" && !known.token:
 		return fmt.Errorf("%s takes no token", name)
-	case s.Token == "" && known.token == needsToken:
+	case s.Token == "" && known.token:
 		return fmt.Errorf("%s needs a token", name)
 	case known.channel != "" && c.Channel.Type != known.channel:
 		return fmt.Errorf("%s carries only %s", name, known.channel)
-	case pair != (auth.HostPair{}) && (name != "bitrix24" || !server):
-		return errors.New("pair_url, pair_key and pair_file are for the server of bitrix24")
-	case s.GuestFile != "" && (name != "bitrix24" || server):
-		return errors.New("guest_file is for the client of bitrix24")
-	case name == "bitrix24" && server && ((s.PairURL == "") == (s.PairFile == "") || (s.PairURL == "") != (s.PairKey == "")):
-		return errors.New("bitrix24 needs pair_url and pair_key, or pair_file")
 	}
-	l.ProviderToken, l.HostPair, l.GuestFile = s.Token, pair, s.GuestFile
+	l.ProviderToken = s.Token
 	return nil
 }
 

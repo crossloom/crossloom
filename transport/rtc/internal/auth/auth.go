@@ -32,21 +32,13 @@ type Config struct {
 	// the ICE mode a room link without a hint of its own takes (roomhint:
 	// "udp", "tcp" or "both")
 	DefaultICE string
-	// where a provider that hosts its own calls takes the host's tokens from;
-	// empty joins as a guest
-	HostPair HostPair
-	// keeps the guest a provider registered, to come back as it
-	GuestFile string
 }
-
-// names the source of a host's tokens: an https URL to ask, or a file to read
-type HostPair struct{ URL, Key, File string }
 
 type Provider interface {
 	// reports which engine this auth provider feeds
 	Engine() string
 	// returns the well-known service URL for this provider (e.g.
-	// "https://stream.wb.ru")
+	// "https://telemost.yandex.ru")
 	DefaultServiceURL() string
 	// obtains credentials for the given room
 	Issue(ctx context.Context, cfg Config) (Credentials, error)

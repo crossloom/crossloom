@@ -1,8 +1,8 @@
 this module is a port of olcrtc, https://github.com/ghostlane-project/olcrtc,
 commit 381cd516, apache-2.0 (below). it was changed: the socks inbound, the
-routing, the statistics, the failover and the mobile library are left out, the
-dependencies other than pion are rewritten or taken in, the settings are those
-of crossloom.
+routing, the statistics, the failover, the mobile library and some of the
+services are left out, the dependencies other than pion are rewritten or taken
+in, the settings are those of crossloom.
 
 olcRTC
 Copyright 2026 olcRTC contributors
@@ -12,7 +12,7 @@ copyright (C) 2026 zarazaex, wtfpl
 
 code in internal/ taken from or written after other projects:
 
-  engine/dion, auth/dion, engine/bitrix24, auth/bitrix24
+  engine/dion, auth/dion
       https://github.com/kulikov0/whitelist-bypass, mit
       Copyright (c) 2026
   mux https://github.com/xtaci/smux, mit
