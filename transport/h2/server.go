@@ -19,13 +19,18 @@ import (
 )
 
 type serverSettings struct {
-	Path  string         `json:"path"`
-	Web   crossloom.Spec `json:"web"`
-	Shape crossloom.Spec `json:"shape"`
+	Path         string         `json:"path"`
+	Requests     crossloom.Spec `json:"requests"`
+	SourceHeader string         `json:"source_header"`
+	Web          crossloom.Spec `json:"web"`
+	Shape        crossloom.Spec `json:"shape"`
 }
 
 type listener struct {
 	path    string
+	source  string    // header
+	whole   *Message  // a request is a stream
+	split   *sessions // or it takes many
 	shape   *shape.Shape
 	web     web
 	ln      net.Listener
@@ -54,8 +59,15 @@ func newListener(raw json.RawMessage) (crossloom.Listener, error) {
 	if !strings.HasPrefix(s.Path, "/") || s.Path == "/" {
 		return nil, errors.New("h2: path must be /something")
 	}
-	l := &listener{path: s.Path, streams: make(chan net.Conn), closed: make(chan struct{})}
+	l := &listener{path: s.Path, source: s.SourceHeader, streams: make(chan net.Conn), closed: make(chan struct{})}
 	var err error
+	var split *split
+	if l.whole, split, err = parseRequests(s.Requests, s.Path); err != nil {
+		return nil, fmt.Errorf("h2: requests: %w", err)
+	}
+	if split != nil {
+		l.split = newSessions(split, l)
+	}
 	if l.shape, err = shape.New(s.Shape); err != nil {
 		return nil, fmt.Errorf("h2: %w", err)
 	}
@@ -69,6 +81,7 @@ func newListener(raw json.RawMessage) (crossloom.Listener, error) {
 	}
 	p := new(http.Protocols)
 	p.SetUnencryptedHTTP2(true)
+	p.SetHTTP1(split != nil)
 	l.http = &http.Server{
 		Handler: l, Protocols: p,
 		// some web servers put all requests on one connection
@@ -113,6 +126,9 @@ func (l *listener) Close() error {
 	var err error
 	l.once.Do(func() {
 		close(l.closed)
+		if l.split != nil {
+			l.split.close()
+		}
 		if l.web.outlives() {
 			go func() { _ = l.http.Shutdown(context.Background()) }()
 			err = l.web.close()
@@ -124,19 +140,21 @@ func (l *listener) Close() error {
 }
 
 func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != l.path || r.Method != http.MethodPost {
+	if l.split != nil {
+		l.split.ServeHTTP(w, r)
+		return
+	}
+	if _, ok := l.whole.read(l.path, r); !ok {
 		http.NotFound(w, r)
 		return
 	}
 	rc := http.NewResponseController(w)
-	h := w.Header()
-	h.Set("Content-Type", "application/octet-stream")
-	h.Set("Cache-Control", "no-store")
+	l.whole.respond(w.Header())
 	w.WriteHeader(http.StatusOK)
 	if rc.Flush() != nil {
 		return
 	}
-	s := &stream{r: r, w: w, rc: rc, remote: remote(r), done: make(chan struct{})}
+	s := &stream{r: r, w: w, rc: rc, remote: l.remote(r), done: make(chan struct{})}
 	select {
 	case l.streams <- s:
 	case <-l.closed:
@@ -158,9 +176,12 @@ func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.wmu.Unlock()
 }
 
-// the client, as told by the web server
-func remote(r *http.Request) net.Addr {
+// the client, as told by the web server or the cdn
+func (l *listener) remote(r *http.Request) net.Addr {
 	f := r.Header.Get("X-Forwarded-For")
+	if l.source != "" {
+		f = r.Header.Get(l.source)
+	}
 	if ip := net.ParseIP(strings.TrimSpace(f[strings.LastIndexByte(f, ',')+1:])); ip != nil {
 		return &net.TCPAddr{IP: ip}
 	}

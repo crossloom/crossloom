@@ -203,11 +203,11 @@ func (s *server) connection(nc net.Conn, r *record) error {
 	if _, err := io.ReadFull(c, preface); err != nil {
 		return err
 	}
-	return (&h2{server: s, record: r, Conn: c, f: http2.NewFramer(c, c),
+	return (&http2Conn{server: s, record: r, Conn: c, f: http2.NewFramer(c, c),
 		win: 65535, wins: map[uint32]int{}, initial: 65535}).run()
 }
 
-type h2 struct {
+type http2Conn struct {
 	*server
 	*record
 	*tls.Conn
@@ -219,7 +219,7 @@ type h2 struct {
 	left    int
 }
 
-func (h *h2) run() error {
+func (h *http2Conn) run() error {
 	dec := hpack.NewDecoder(65536, nil)
 	_ = h.f.WriteSettings(http2.Setting{ID: http2.SettingInitialWindowSize, Val: 1 << 20})
 	paths := map[uint32]string{}
@@ -293,7 +293,7 @@ func (h *h2) run() error {
 	}
 }
 
-func (h *h2) windowUpdate(id, n uint32, path string) {
+func (h *http2Conn) windowUpdate(id, n uint32, path string) {
 	least := func(p *uint32) {
 		if *p == 0 || n < *p {
 			*p = n
@@ -317,7 +317,7 @@ func (h *h2) windowUpdate(id, n uint32, path string) {
 	}
 }
 
-func (h *h2) header(id uint32, kind string) {
+func (h *http2Conn) header(id uint32, kind string) {
 	var b bytes.Buffer
 	e := hpack.NewEncoder(&b)
 	_ = e.WriteField(hpack.HeaderField{Name: ":status", Value: "200"})
@@ -326,13 +326,13 @@ func (h *h2) header(id uint32, kind string) {
 	_ = h.f.WriteHeaders(http2.HeadersFrameParam{StreamID: id, BlockFragment: b.Bytes(), EndHeaders: true})
 }
 
-func (h *h2) reply(id uint32, kind, body string) {
+func (h *http2Conn) reply(id uint32, kind, body string) {
 	h.header(id, kind)
 	_ = h.f.WriteData(id, true, []byte(body))
 	h.win -= len(body)
 }
 
-func (h *h2) send() error {
+func (h *http2Conn) send() error {
 	const size = 1 << 14
 	for h.left > 0 && h.win >= size && h.wins[h.big] >= size {
 		h.left -= size
@@ -346,7 +346,7 @@ func (h *h2) send() error {
 }
 
 // the headers of a post request without what depends on this server
-func (h *h2) request(fields []hpack.HeaderField) (out [][2]string) {
+func (h *http2Conn) request(fields []hpack.HeaderField) (out [][2]string) {
 	name := strings.TrimSuffix(strings.TrimPrefix(h.url, "https://"), "/")
 	r := strings.NewReplacer(name, "{host}", "HeadlessChrome", "Chrome")
 	for _, f := range fields {
@@ -354,7 +354,7 @@ func (h *h2) request(fields []hpack.HeaderField) (out [][2]string) {
 		case ":path":
 			f.Value = "{path}"
 		case "content-length":
-			continue
+			f.Value = "{length}"
 		}
 		out = append(out, [2]string{f.Name, r.Replace(f.Value)})
 	}

@@ -13,14 +13,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/crossloom/crossloom/pkg/crossloom"
-	_ "github.com/crossloom/crossloom/transport/h2/utls"
+	"github.com/crossloom/crossloom/transport/h2"
+	"github.com/crossloom/crossloom/transport/h2/utls"
 	"github.com/crossloom/crossloom/transport/h2/utls/profile"
 )
 
@@ -144,14 +145,17 @@ user_pref("app.normandy.enabled", false);
 
 // one stream per connection, until the context ends
 func self(ctx context.Context, s *server, browser, ca string) {
-	settings := fmt.Sprintf(`{"url": %q, "address": %q, "client": {"type": "utls", "settings":
-		{"browser": %q, "ca": %q, "connections": 1}}}`, s.url+"stream", s.ln.Addr(), browser, ca)
-	d, err := crossloom.NewDialer(crossloom.Spec{Type: "h2", Settings: json.RawMessage(settings)})
+	u, err := url.Parse(s.url)
+	if err != nil {
+		panic(err)
+	}
+	settings := fmt.Sprintf(`{"browser": %q, "ca": %q, "connections": 1}`, browser, ca)
+	d, err := utls.New(h2.Target{URL: u, Address: s.ln.Addr().String()}, json.RawMessage(settings))
 	if err != nil {
 		panic(err)
 	}
 	for ctx.Err() == nil {
-		c, err := d.Dial(ctx)
+		c, err := d.Request(ctx, &h2.Request{Method: "POST", Path: "/stream", Length: 40100})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "dial:", err)
 			return
@@ -159,7 +163,7 @@ func self(ctx context.Context, s *server, browser, ca string) {
 		_, _ = c.Write(make([]byte, 100))
 		time.Sleep(50 * time.Millisecond)
 		_, _ = c.Write(make([]byte, 40000))
-		_ = c.(interface{ CloseWrite() error }).CloseWrite()
+		_ = c.CloseWrite()
 		if n, err := io.Copy(io.Discard, c); err != nil || n != download {
 			fmt.Fprintln(os.Stderr, "read:", n, err)
 		}

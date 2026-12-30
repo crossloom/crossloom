@@ -83,13 +83,18 @@ func New(s Settings, dial func(context.Context) (Conn, error)) *Pool {
 
 // Dial opens a stream on the least busy connection
 func (p *Pool) Dial(ctx context.Context) (net.Conn, error) {
+	return p.Do(ctx, func(c Conn) (Stream, error) { return c.Open(ctx) })
+}
+
+// Do is Dial with another way to open the stream
+func (p *Pool) Do(ctx context.Context, open func(Conn) (Stream, error)) (Stream, error) {
 	for {
 		c, a, err := p.pick()
 		if err != nil {
 			return nil, err
 		}
 		if c != nil {
-			s, err := c.Open(ctx)
+			s, err := open(c.Conn)
 			if err == nil {
 				return &stream{Stream: s, release: sync.OnceFunc(func() { p.release(c, false) })}, nil
 			}
@@ -133,7 +138,7 @@ func (p *Pool) pick() (*conn, *attempt, error) {
 	p.conns = slices.DeleteFunc(p.conns, func(c *conn) bool {
 		select {
 		case <-c.Done():
-			go c.Close()
+			p.retire(c) // its streams may have something to read yet
 			return true
 		default:
 			return false

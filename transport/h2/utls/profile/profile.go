@@ -38,7 +38,7 @@ type Profile struct {
 	StreamUpdate uint32 `json:"stream_update"`
 	Weight       uint8  `json:"weight"`
 	Exclusive    bool   `json:"exclusive"`
-	// of a post request. {host} and {path} are replaced
+	// of a post request. {host}, {path} and {length} are replaced
 	Headers [][2]string `json:"headers"`
 	// largest data frame
 	Chunk int `json:"chunk"`

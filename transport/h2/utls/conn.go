@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +20,9 @@ import (
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
 
+	"github.com/crossloom/crossloom/transport/h2"
 	"github.com/crossloom/crossloom/transport/h2/utls/profile"
+	"github.com/crossloom/crossloom/transport/internal/deadline"
 	"github.com/crossloom/crossloom/transport/internal/pool"
 )
 
@@ -113,8 +118,10 @@ func (c *conn) fail(err error) {
 	go c.Conn.Close()
 }
 
-// Open sends the request and does not wait for the response
-func (c *conn) Open(ctx context.Context) (pool.Stream, error) {
+func (c *conn) Open(context.Context) (pool.Stream, error) { return nil, errors.ErrUnsupported }
+
+// request sends r and does not wait for the response
+func (c *conn) request(ctx context.Context, r *h2.Request) (pool.Stream, error) {
 	stop := context.AfterFunc(ctx, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -148,12 +155,12 @@ func (c *conn) Open(ctx context.Context) (pool.Stream, error) {
 		}
 		c.changed.Wait()
 	}
-	s := &stream{c: c, id: c.nextID, win: c.initial}
+	s := &stream{c: c, id: c.nextID, win: c.initial, sent: r.Length == 0}
 	s.readable, s.writable = sync.NewCond(&c.mu), sync.NewCond(&c.mu)
 	c.nextID += 2
 	c.streams[s.id] = s
 	c.mu.Unlock()
-	err := c.writeRequest(s.id)
+	err := c.writeRequest(s.id, r)
 	c.wmu.Unlock()
 	if err != nil {
 		c.fail(err)
@@ -162,16 +169,37 @@ func (c *conn) Open(ctx context.Context) (pool.Stream, error) {
 	return s, nil
 }
 
-func (c *conn) writeRequest(id uint32) error {
+func (c *conn) writeRequest(id uint32, r *h2.Request) error {
 	c.hbuf.Reset()
-	r := strings.NewReplacer("{host}", c.url.Host, "{path}", c.url.RequestURI())
+	field := func(name, value string) { _ = c.henc.WriteField(hpack.HeaderField{Name: name, Value: value}) }
+	vars := strings.NewReplacer("{host}", c.url.Host, "{path}", r.Path, "{length}", strconv.FormatInt(r.Length, 10))
+	of := map[string]bool{}
 	for _, h := range c.p.Headers {
-		_ = c.henc.WriteField(hpack.HeaderField{Name: h[0], Value: r.Replace(h[1])})
+		name, value := h[0], vars.Replace(h[1])
+		of[name] = true
+		own, changed := r.Header[name]
+		switch {
+		case name == ":method":
+			value = r.Method
+		case changed:
+			value = own
+		case name == "content-length" && r.Length <= 0,
+			r.Length == 0 && (name == "content-type" || name == "origin"):
+			continue
+		}
+		if value != "" {
+			field(name, value)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Header)) {
+		if !of[name] && r.Header[name] != "" {
+			field(name, r.Header[name])
+		}
 	}
 	var b bytes.Buffer
 	f := http2.NewFramer(&b, nil)
 	_ = f.WriteHeaders(http2.HeadersFrameParam{
-		StreamID: id, BlockFragment: c.hbuf.Bytes(), EndHeaders: true,
+		StreamID: id, BlockFragment: c.hbuf.Bytes(), EndHeaders: true, EndStream: r.Length == 0,
 		Priority: http2.PriorityParam{Weight: c.p.Weight, Exclusive: c.p.Exclusive},
 	})
 	if c.p.StreamWindow > 0 {
@@ -305,8 +333,14 @@ func (c *conn) handle(f http2.Frame) error {
 		if s.status == 0 {
 			if st := f.PseudoValue("status"); st == "200" {
 				s.status = 200
+				for _, h := range f.RegularFields() {
+					if h.Name == "content-encoding" && h.Value != "identity" {
+						c.reset(id, h2.EncodingError(h.Value))
+						return nil
+					}
+				}
 			} else if !strings.HasPrefix(st, "1") {
-				c.reset(id, fmt.Errorf("h2: server answered with status %s", st))
+				c.reset(id, h2.StatusError(st))
 				return nil
 			}
 		}
@@ -374,7 +408,7 @@ func (c *conn) handle(f http2.Frame) error {
 		c.retired = true
 		for id, s := range c.streams {
 			if id > f.LastStreamID {
-				s.end(errors.New("h2: server is closing the connection"))
+				s.end(h2.ErrRefused)
 				c.forget(s)
 			}
 		}
@@ -412,7 +446,7 @@ type stream struct {
 	sent               bool // the request
 	closed             bool
 	readErr, writeErr  error
-	readBy, writeBy    deadline
+	readBy, writeBy    deadline.Deadline
 }
 
 var chunks = sync.Pool{New: func() any { return new([16 << 10]byte) }}
@@ -467,7 +501,7 @@ func (s *stream) Read(p []byte) (int, error) {
 		switch {
 		case s.closed:
 			return 0, net.ErrClosed
-		case s.readBy.expired:
+		case s.readBy.Expired:
 			return 0, os.ErrDeadlineExceeded
 		case len(p) == 0:
 			return 0, nil
@@ -509,7 +543,7 @@ func (s *stream) Write(p []byte) (n int, err error) {
 	c := s.c
 	for len(p) > 0 {
 		c.mu.Lock()
-		for s.writeErr == nil && !s.closed && !s.sent && !s.writeBy.expired && (s.win <= 0 || c.win <= 0) {
+		for s.writeErr == nil && !s.closed && !s.sent && !s.writeBy.Expired && (s.win <= 0 || c.win <= 0) {
 			s.writable.Wait()
 		}
 		switch {
@@ -519,7 +553,7 @@ func (s *stream) Write(p []byte) (n int, err error) {
 			err = s.writeErr
 		case s.sent:
 			err = io.ErrClosedPipe
-		case s.writeBy.expired:
+		case s.writeBy.Expired:
 			err = os.ErrDeadlineExceeded
 		}
 		if err != nil {
@@ -566,8 +600,8 @@ func (s *stream) Close() error {
 	for len(s.buf) > 0 {
 		s.drop()
 	}
-	s.readBy.stop()
-	s.writeBy.stop()
+	s.readBy.Stop()
+	s.writeBy.Stop()
 	if !s.ended || !s.sent {
 		c.reset(s.id, net.ErrClosed)
 	}
@@ -580,55 +614,16 @@ func (s *stream) LocalAddr() net.Addr  { return s.c.Conn.LocalAddr() }
 func (s *stream) RemoteAddr() net.Addr { return s.c.Conn.RemoteAddr() }
 
 func (s *stream) SetReadDeadline(t time.Time) error {
-	s.readBy.set(s.readable, t)
+	s.readBy.Set(s.readable, t)
 	return nil
 }
 
 func (s *stream) SetWriteDeadline(t time.Time) error {
-	s.writeBy.set(s.writable, t)
+	s.writeBy.Set(s.writable, t)
 	return nil
 }
 
 func (s *stream) SetDeadline(t time.Time) error {
 	_ = s.SetReadDeadline(t)
 	return s.SetWriteDeadline(t)
-}
-
-// wakes the waiters of a condition when it expires
-type deadline struct {
-	timer   *time.Timer
-	expired bool
-}
-
-func (d *deadline) stop() {
-	if d.timer != nil {
-		d.timer.Stop()
-		d.timer = nil
-	}
-}
-
-func (d *deadline) set(c *sync.Cond, t time.Time) {
-	c.L.Lock()
-	defer c.L.Unlock()
-	d.stop()
-	d.expired = false
-	if t.IsZero() {
-		return
-	}
-	left := time.Until(t)
-	if left <= 0 {
-		d.expired = true
-		c.Broadcast()
-		return
-	}
-	var timer *time.Timer
-	timer = time.AfterFunc(left, func() {
-		c.L.Lock()
-		defer c.L.Unlock()
-		if d.timer == timer {
-			d.expired = true
-			c.Broadcast()
-		}
-	})
-	d.timer = timer
 }

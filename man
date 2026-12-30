@@ -128,15 +128,21 @@ transports
               restrict,port-forwarding,permitopen="127.0.0.1:7000" ssh-...
 
        h2     build tag with_h2, and one for each client. a stream is a post
-              request over http/2 with both bodies open. a web server has
-              the tls port and shows a site; one path of it leads to
-              crossloom. whoever does not know the path sees the site.
+              request over http/2 with both bodies open, or many requests. a
+              web server has the tls port and shows a site; one path of it
+              leads to crossloom. whoever does not know the path sees the
+              site.
               dialer:
                 url: https://host/path
                 address: host:port    optional; connect here, not to the
                                       host of the url
                 shape: {type, settings}
                                       optional, see shape
+                requests: {type, settings}
+                                      optional, see requests
+                down: {url, address, client}
+                                      optional; another way for the down
+                                      requests of split, like a second cdn
                 client: {type, settings}
                 type: utls            build tag with_utls. tls and http/2
                                       in go with the client hello, frames,
@@ -164,6 +170,11 @@ transports
                                       below it
                 shape: {type, settings}
                                       optional, the type of the dialer
+                requests: {type, settings}
+                                      optional, those of the dialer
+                source_header: name   optional; the source address is in
+                                      this header, for a cdn. else it is in
+                                      x-forwarded-for of the web server
                 web: {type, settings}
                 type: nginx, haproxy, caddy, httpd
                                       run by crossloom with
@@ -186,9 +197,8 @@ transports
                   listen: /path       unix socket, or host:port
                   user: name          optional; account that may open the
                                       socket
-              x-forwarded-for of the web server is the source address.
-              without a shape the server cannot half-close a stream: when
-              the destination ends its side, the stream ends.
+              without a shape or split requests the server cannot half-close
+              a stream: when the destination ends its side, the stream ends.
 
               the receive window of a stream is 12 MiB for firefox and
               6 MiB for chrome, as in the browsers. at 50 ms of round trip
@@ -226,6 +236,70 @@ transports
                                       optional, 0 waits forever
               retry_pause: duration   optional; wait after a failed
                                       handshake
+
+       requests
+              of h2. both sides need the same settings.
+              type: stream            default; one request with both bodies
+                                      open. a cdn has to pass them on as
+                                      they come
+                method, path, headers, response_headers
+                                      optional, as below. post without them
+              type: split             the data goes up in many requests and
+                                      down in the answers to others. works
+                                      through a cdn that buffers
+                session_timeout: duration
+                                      the server ends a stream that had no
+                                      request for so long
+                up:
+                  method: POST        or any other
+                  path: "{session}/{seq}"
+                                      added to the path of the url. may
+                                      have a ?query
+                  headers: {name: value}
+                                      optional; replace those of the
+                                      browser, "" removes one
+                  response_headers: {name: value}
+                                      optional; content-type is
+                                      application/octet-stream and
+                                      cache-control no-store, no-transform
+                                      without them
+                  size: n             most bytes of data in one
+                  parallel: n         most of them at once
+                  pause: duration     optional; between two of them. what is
+                                      written meanwhile goes together
+                  retries: n          optional, 0
+                  retry_pause: duration
+                                      optional
+                down:
+                  method, path, headers, response_headers, retries,
+                  retry_pause:        as above, with {offset} for {seq}
+                  answer: stream      sent as the data comes
+                  answer: poll        sent whole with its length, when there
+                                      is data. for a cdn that buffers
+                  size: n             most bytes of one answer; optional for
+                                      stream
+                  time: duration      longest answer; optional for stream.
+                                      keep it below the timeout of the cdn
+
+              in paths and values of headers:
+              {session}               22 characters of base64url
+              {seq}, {offset}         numbers
+              {data}                  only up: the data as base64url instead
+                                      of a body, a third longer. GET needs it
+              {random:8-20}           so many letters and digits
+
+              an answer is not taken if it is compressed on the way: send
+              accept-encoding: identity then. a poll that is cut is fetched
+              again, an answer of type stream that loses data ends the
+              stream.
+
+              a cdn that takes only GET, with the data in a cookie:
+              up: {method: GET, path: "a/{random:8-20}.js", size: 2500,
+                   parallel: 8, headers: {cookie:
+                   "id={session}; n={seq}; v={data}"}}
+              down: {method: GET, path: "b/{random:8-20}.jpg", answer: poll,
+                   size: 2000000, time: 20s, headers: {x-s: "{session}",
+                   x-o: "{offset}", accept-encoding: identity}}
 
        shape  changes the sizes and the order in which the tls handshake
               inside of a stream shows. a classifier trained on shaped

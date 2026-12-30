@@ -40,7 +40,7 @@ type dialer struct {
 	*pool.Pool
 }
 
-func New(t h2.Target, raw json.RawMessage) (crossloom.Dialer, error) {
+func New(t h2.Target, raw json.RawMessage) (h2.Client, error) {
 	d := &dialer{Target: t, address: t.Address}
 	if err := crossloom.DecodeSettings(raw, &d.settings); err != nil {
 		return nil, err
@@ -71,6 +71,10 @@ func New(t h2.Target, raw json.RawMessage) (crossloom.Dialer, error) {
 	}
 	d.Pool = pool.New(d.Settings, d.connect)
 	return d, nil
+}
+
+func (d *dialer) Request(ctx context.Context, r *h2.Request) (h2.Stream, error) {
+	return d.Do(ctx, func(c pool.Conn) (pool.Stream, error) { return c.(*conn).request(ctx, r) })
 }
 
 func (d *dialer) connect(ctx context.Context) (pool.Conn, error) {

@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,14 +44,15 @@ type dialer struct {
 	settings
 	h2.Target
 	roots  []byte
-	header http.Header
+	header map[string]string
 	*pool.Pool
 
 	mu    sync.Mutex
 	fetch *fetch
+	asked []*ask // by those who wait for a connection
 }
 
-func New(t h2.Target, raw json.RawMessage) (crossloom.Dialer, error) {
+func New(t h2.Target, raw json.RawMessage) (h2.Client, error) {
 	d := &dialer{Target: t}
 	if err := crossloom.DecodeSettings(raw, &d.settings); err != nil {
 		return nil, err
@@ -67,16 +70,16 @@ func New(t h2.Target, raw json.RawMessage) (crossloom.Dialer, error) {
 		}
 	}
 	site := "https://" + t.URL.Host
-	d.header = http.Header{
-		"Accept":          {"*/*"},
-		"Accept-Encoding": {"gzip, deflate, br, zstd"},
-		"Accept-Language": {"en-US,en;q=0.9"},
-		"Content-Type":    {"application/octet-stream"},
-		"Origin":          {site},
-		"Referer":         {site + "/"},
-		"Sec-Fetch-Dest":  {"empty"},
-		"Sec-Fetch-Mode":  {"cors"},
-		"Sec-Fetch-Site":  {"same-origin"},
+	d.header = map[string]string{
+		"accept":          "*/*",
+		"accept-encoding": "gzip, deflate, br, zstd",
+		"accept-language": "en-US,en;q=0.9",
+		"content-type":    "application/octet-stream",
+		"origin":          site,
+		"referer":         site + "/",
+		"sec-fetch-dest":  "empty",
+		"sec-fetch-mode":  "cors",
+		"sec-fetch-site":  "same-origin",
 	}
 	d.Pool = pool.New(d.Settings, d.connect)
 	return d, nil
@@ -95,9 +98,103 @@ type conn struct {
 	dialed atomic.Bool
 	done   chan struct{}
 	lost   func()
+}
 
-	mu    sync.Mutex
-	first spectre.Stream
+// a request that is to be sent. the first of a connection is made with it,
+// before the pool gives the connection to anyone
+type ask struct {
+	r *h2.Request
+	c *conn // that takes it
+
+	s    spectre.Stream
+	done bool // it has another connection, or nobody wants it
+}
+
+func (d *dialer) Request(ctx context.Context, r *h2.Request) (h2.Stream, error) {
+	a := &ask{r: r}
+	d.mu.Lock()
+	d.asked = append(d.asked, a)
+	d.mu.Unlock()
+	defer d.drop(a)
+	return d.Do(ctx, func(pc pool.Conn) (pool.Stream, error) {
+		c := pc.(*conn)
+		d.mu.Lock()
+		if a.c == c && a.s != nil {
+			s := a.s
+			a.s = nil
+			d.mu.Unlock()
+			return &stream{Stream: s}, nil
+		}
+		d.mu.Unlock()
+		d.drop(a)
+		s, err := c.send(ctx, r)
+		if err != nil {
+			if ctx.Err() == nil {
+				err = fmt.Errorf("%w: %w", pool.ErrRetired, err)
+			}
+			return nil, err
+		}
+		return &stream{Stream: s}, nil
+	})
+}
+
+func (d *dialer) drop(a *ask) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.asked = slices.DeleteFunc(d.asked, func(o *ask) bool { return o == a })
+	a.done = true
+	if a.s != nil {
+		a.s.Close()
+		a.s = nil
+	}
+}
+
+func (c *conn) send(ctx context.Context, r *h2.Request) (spectre.Stream, error) {
+	q := spectre.Request{Method: r.Method, Path: r.Path, Header: http.Header{}, NoBody: r.Length == 0}
+	for name, value := range c.d.header {
+		q.Header.Set(name, value)
+	}
+	if r.Length == 0 {
+		q.Header.Del("content-type")
+		if r.Method == "GET" || r.Method == "HEAD" {
+			q.Header.Del("origin")
+		}
+	}
+	if r.Length > 0 || r.Length == 0 && q.Header.Get("origin") != "" {
+		q.Header.Set("content-length", strconv.FormatInt(r.Length, 10))
+	}
+	for name, value := range r.Header {
+		if q.Header.Del(name); value != "" {
+			q.Header.Set(name, value)
+		}
+	}
+	return c.Client.Do(ctx, q)
+}
+
+type stream struct {
+	spectre.Stream
+	checked bool
+}
+
+func (s *stream) Read(p []byte) (int, error) {
+	if !s.checked {
+		h, err := s.Response()
+		if err != nil {
+			var e *spectre.StatusError
+			if errors.As(err, &e) {
+				err = h2.StatusError(strconv.Itoa(e.Status))
+			}
+			if errors.Is(err, spectre.ErrRefused) {
+				err = h2.ErrRefused
+			}
+			return 0, err
+		}
+		if e := h.Get("Content-Encoding"); e != "" && e != "identity" {
+			return 0, h2.EncodingError(e)
+		}
+		s.checked = true
+	}
+	return s.Stream.Read(p)
 }
 
 func (d *dialer) connect(ctx context.Context) (pool.Conn, error) {
@@ -114,9 +211,27 @@ func (d *dialer) connect(ctx context.Context) (pool.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.first, err = c.Client.Open(ctx, d.header); err != nil {
-		c.Client.Close()
+	d.mu.Lock()
+	i := slices.IndexFunc(d.asked, func(a *ask) bool { return a.c == nil })
+	if i < 0 { // the pool grows. it connects with the next request
+		d.mu.Unlock()
+		return c, nil
+	}
+	a := d.asked[i]
+	a.c = c
+	d.mu.Unlock()
+	s, err := c.send(ctx, a.r)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err != nil {
+		a.c = nil
+		go c.Client.Close()
 		return nil, err
+	}
+	if a.done {
+		go s.Close()
+	} else {
+		a.s = s
 	}
 	return c, nil
 }
@@ -187,17 +302,4 @@ func (w *watched) Close() error {
 
 func (c *conn) Done() <-chan struct{} { return c.done }
 
-func (c *conn) Open(ctx context.Context) (pool.Stream, error) {
-	c.mu.Lock()
-	s := c.first
-	c.first = nil
-	c.mu.Unlock()
-	if s != nil {
-		return s, nil
-	}
-	s, err := c.Client.Open(ctx, c.d.header)
-	if err != nil && ctx.Err() == nil {
-		return nil, fmt.Errorf("%w: %w", pool.ErrRetired, err)
-	}
-	return s, err
-}
+func (c *conn) Open(context.Context) (pool.Stream, error) { return nil, errors.ErrUnsupported }

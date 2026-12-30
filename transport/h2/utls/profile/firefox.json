@@ -158,6 +158,10 @@
       "application/octet-stream"
     ],
     [
+      "content-length",
+      "{length}"
+    ],
+    [
       "origin",
       "https://{host}"
     ],
