@@ -53,7 +53,11 @@ func parseEventLink(room string) (string, string, error) {
 			break
 		}
 	}
-	if at < 0 || len(parts) < at+3 || !isID(parts[at+1]) || !isID(parts[at+2]) {
+	if at < 0 { // my.mts-link.ru/owner/event/... of the invitation
+		parts = append([]string{"j"}, parts...)
+		at = 0
+	}
+	if len(parts) < at+3 || !isID(parts[at+1]) || !isID(parts[at+2]) {
 		return "", "", ErrRoomRef
 	}
 	event, session := parts[at+2], ""
