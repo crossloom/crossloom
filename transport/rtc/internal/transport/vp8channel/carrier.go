@@ -96,15 +96,23 @@ func (c *carrier) accepts(mime string) bool {
 	return false
 }
 
+// marks all but the real keyframes as interframes, by the low bit of a vp8 frame.
+// telemost drops most of a track that is all keyframes, vk teams is slower with
+// interframes
+func vp8Dress(dst, frame []byte, keyframe bool) []byte {
+	dst = append(dst[:0], frame...)
+	if !keyframe && len(dst) > 0 {
+		dst[0] |= 1
+	}
+	return dst
+}
+
 func (c *carrier) assembler() frameAssembler {
 	if c == nil {
 		return &vp8FrameState{}
 	}
 	return c.newAssembler()
 }
-
-// says whether a relay's keyframe request is answered
-func (c *carrier) answersKeyframeRequests() bool { return c != nil && c.keyframes }
 
 // a real libvpx keyframe of a black 320x180 picture, what a browser encodes for
 // one (WebCodecs, vp09.00.10.08)

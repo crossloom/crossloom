@@ -72,6 +72,7 @@ type Session struct {
 	pion engine.PionSession
 	engine.Reconnector
 	engine.VideoTrackState
+	engine.KeyframeRequests
 
 	name             string
 	mediaServerURL   string
@@ -364,15 +365,7 @@ func (s *Session) attachPendingVideoTracks(pub *webrtc.PeerConnection) error {
 			attachErr = fmt.Errorf("add video track: %w", err)
 			return
 		}
-		s.drainPublisherRTCP(sender)
+		go s.ReadRTCP(sender)
 	})
 	return attachErr
-}
-
-// reads (and discards) RTCP feedback the SFU sends for our published track
-func (s *Session) drainPublisherRTCP(sender *webrtc.RTPSender) {
-	if sender == nil {
-		return
-	}
-	go engine.DrainRTCP(sender)
 }

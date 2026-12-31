@@ -35,11 +35,15 @@ const (
 	inboundQueueSize     = 4096
 	canSendHighWatermark = 90 // percent
 	keepaliveIdlePeriod  = 100 * time.Millisecond
+	// for so long after the last data a frame goes out every tick: telemost takes
+	// 370 ms over a frame at 10 of them a second and 150 at 60
+	keepaliveBusy = time.Second
 	// how often a bare, fully decodable VP8 keyframe is injected even while
 	// bulk data flows
 	forceKeepalivePeriod = 2 * time.Second
 	// the least time between two keyframes written because the relay asked
 	keyframeRequestGap = 100 * time.Millisecond
+	keyframeAskedGap   = 500 * time.Millisecond
 	publishBurstBytes  = 2 * defaultMaxPayloadSize
 	// how long the latched peer must be silent before a frame from a different
 	// epoch is read as a server restart
@@ -63,6 +67,13 @@ type streamTransport struct {
 	// a relay's request for a keyframe, answered by the writer on its next tick
 	// (requestKeyframe)
 	keyframeWanted atomic.Bool
+	// a keyframe is sent only when the relay asks. telemost goes silent for a
+	// third of a second after each one
+	keyframesAsked bool
+	// what the relay adds to a round trip
+	videoHold time.Duration
+	// when the last frame with data went out
+	lastData atomic.Int64
 	// serializes all track.WriteSample calls. pion's WriteSample is not safe
 	// for concurrent use
 	writeMu sync.Mutex
@@ -173,8 +184,8 @@ func New(ctx context.Context, cfg transport.Config) (transport.Transport, error)
 
 	tr := newStreamTransport(stream, track, cfg, opts)
 	tr.carrier = ride
-	if ride.answersKeyframeRequests() {
-		stream.SetKeyframeRequestHandler(tr.requestKeyframe)
+	if stream.SetKeyframeRequestHandler(tr.requestKeyframe) && !ride.keyframes {
+		tr.keyframesAsked, ride.dress = true, vp8Dress
 	}
 
 	if err := stream.AddTrack(track); err != nil {
@@ -213,6 +224,7 @@ func newStreamTransport(
 		bindingToken:     channelBindingToken(cfg),
 		limiter:          limiter,
 		sendWindow:       window,
+		videoHold:        common.VideoHold(stream),
 		localEpoch:       randomEpoch(),
 		peerRestartGrace: defaultPeerRestartGrace,
 	}

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pion/interceptor"
-	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
 
 	"github.com/crossloom/crossloom/transport/rtc/internal/engine"
@@ -58,10 +57,10 @@ type Session struct {
 	ice string
 	gen *generation
 
-	video    engine.VideoTrackState
-	keyframe atomic.Pointer[func()]
+	video engine.VideoTrackState
 
 	engine.Reconnector
+	engine.KeyframeRequests
 
 	closed       atomic.Bool
 	reconnecting atomic.Bool
@@ -140,14 +139,6 @@ func (s *Session) adopt(creds engine.Credentials) {
 }
 
 func (s *Session) VideoCodec() string { return webrtc.MimeTypeVP9 }
-
-func (s *Session) SetKeyframeRequestHandler(cb func()) {
-	if cb == nil {
-		s.keyframe.Store(nil)
-		return
-	}
-	s.keyframe.Store(&cb)
-}
 
 // records the local track the next join publishes
 func (s *Session) AddVideoTrack(track webrtc.TrackLocal) error {
@@ -269,7 +260,7 @@ func (s *Session) buildPeerConnection() (*webrtc.PeerConnection, *webrtc.RTPTran
 			addErr = trackErr
 			return
 		}
-		go s.readRTCP(sender)
+		go s.ReadRTCP(sender)
 	})
 	if addErr != nil {
 		_ = pc.Close()
@@ -295,24 +286,6 @@ func (s *Session) buildPeerConnection() (*webrtc.PeerConnection, *webrtc.RTPTran
 		}
 	}
 	return pc, player, nil
-}
-
-// reads what the SFU says about the published track until the sender closes
-func (s *Session) readRTCP(sender *webrtc.RTPSender) {
-	for {
-		packets, _, err := sender.ReadRTCP()
-		if err != nil {
-			return
-		}
-		for _, packet := range packets {
-			switch packet.(type) {
-			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
-				if cb := s.keyframe.Load(); cb != nil {
-					(*cb)()
-				}
-			}
-		}
-	}
 }
 
 // joins the room: the offer, the SFU's answer, the pin, and the wait for the

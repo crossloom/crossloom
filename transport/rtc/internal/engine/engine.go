@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/netip"
 	"sync"
+	"time"
 
 	"github.com/pion/webrtc/v4"
 
@@ -122,6 +123,12 @@ type PeerRetirer interface {
 type PublishRateLimited interface {
 	// the ceiling in bytes a second, or 0 for none
 	PublishRateLimit() int
+}
+
+// implemented by engines whose relay holds the video it forwards for a while
+type VideoHolder interface {
+	// the most it adds to a round trip
+	VideoHold() time.Duration
 }
 
 // implemented by engines whose service forwards video in one codec and not the

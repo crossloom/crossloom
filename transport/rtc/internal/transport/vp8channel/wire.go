@@ -12,8 +12,7 @@ var vp8Keepalive = []byte{
 	0x99, 0x84, 0x88, 0xfc,
 }
 
-// KCP data frames are disguised as valid VP8 frames so Telemost SFU lets them
-// through
+// the head of every frame: vp8Keepalive, then the address
 const (
 	tokenOff    = 20
 	srcOff      = 24

@@ -158,6 +158,7 @@ func (s *Session) onPublisherConnectionStateChange(state webrtc.PeerConnectionSt
 	switch state {
 	case webrtc.PeerConnectionStateConnected:
 		s.publisherReady.Store(true)
+		s.RequestKeyframe()
 	case webrtc.PeerConnectionStateDisconnected,
 		webrtc.PeerConnectionStateFailed,
 		webrtc.PeerConnectionStateClosed:

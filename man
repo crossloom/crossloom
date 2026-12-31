@@ -260,8 +260,7 @@ transports
               service: {type, settings}
               type: jitsi             any jitsi meet without accounts
                 room: https://host/name
-              type: telemost          passes next to nothing of the channels
-                                      since october 2026
+              type: telemost
                 room: number          or the link
               type: salutejazz
                 room: code:password
@@ -271,7 +270,7 @@ transports
                 room: https://max.ru/joincall/id
                 token: string         __oneme_calls_auth_token in the local
                                       storage of web.max.ru
-              type: mtslink           a meeting without a waiting room
+              type: mtslink           a started meeting without a waiting room
                 room: https://my.mts-link.ru/j/owner/event
               type: ktalk             a room with guest access
                 room: https://space.ktalk.ru/name
@@ -309,7 +308,7 @@ transports
               vp8channel              jitsi, telemost, vkteams, mtslink,
                                       direct
               seichannel              jitsi, direct
-              videochannel            jitsi, telemost, vkteams, direct
+              videochannel            jitsi, vkteams, direct
               channel_id: string      optional; ends with another one are not
                                       heard
               dns: host:port          optional; more with commas. the system

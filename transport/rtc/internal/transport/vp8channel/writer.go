@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4/pkg/media"
+
+	"github.com/crossloom/crossloom/transport/rtc/internal/logger"
 )
 
 // holds the per-loop bookkeeping for writerLoop, extracted so the loop body
@@ -18,6 +20,7 @@ type writerState struct {
 	// the fewest ticks between two keyframes a relay asked for: one that takes
 	// none of them asks without end
 	keyframeGap int
+	askedGap    int
 	// holds a control frame that failed WriteSample and must be retried on the
 	// next tick before consuming more frames
 	pendingControl *packetBuffer
@@ -32,10 +35,12 @@ func newWriterState(p *streamTransport) *writerState {
 	return &writerState{
 		p:                   p,
 		keepaliveEvery:      max(int(keepaliveIdlePeriod/p.frameInterval), 1),
+		askedGap:            max(int(keyframeAskedGap/p.frameInterval), 1),
 		forceKeepaliveEvery: max(int(forceKeepalivePeriod/p.frameInterval), 1),
 		keyframeGap:         max(int(keyframeRequestGap/p.frameInterval), 1),
 		data: dataLane{
 			out: p.data.out, acks: p.data.acks, conn: p.dataConn, window: p.dataWindow, trip: p.dataTrip, name: "data",
+			line: lineWindow{relay: p.videoHold},
 		},
 	}
 }
@@ -69,8 +74,9 @@ func (p *streamTransport) writeKeyframeLocked(data []byte) bool {
 func (p *streamTransport) writeLocked(data []byte, keyframe bool) bool {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
-	// a carrier that is not the transport's own VP8 re-heads the frame for its
-	// track
+	if len(data) > epochHdrLen {
+		p.lastData.Store(time.Now().UnixNano())
+	}
 	if p.carrier != nil && p.carrier.dress != nil {
 		p.dressBuf = p.carrier.dress(p.dressBuf, data, keyframe)
 		data = p.dressBuf
@@ -92,27 +98,34 @@ func (p *streamTransport) readyToSend(frame []byte) bool {
 	return p.limiter.Ready(len(frame))
 }
 
-// emits a clean, fully-decodable VP8 keepalive keyframe at a steady cadence
-// even while bulk data is flowing
+// sends an empty keyframe: on a steady cadence, or when the relay asks for one
 func (w *writerState) forceKeepalive() {
 	w.ticksSinceKeepalive++
-	due := w.ticksSinceKeepalive >= w.forceKeepaliveEvery
-	if !due && w.ticksSinceKeepalive >= w.keyframeGap && w.p.keyframeWanted.Load() {
+	due, gap := w.ticksSinceKeepalive >= w.forceKeepaliveEvery, w.keyframeGap
+	if w.p.keyframesAsked {
+		due, gap = false, w.askedGap
+	}
+	if !due && w.ticksSinceKeepalive >= gap && w.p.keyframeWanted.Load() {
 		due = true
 	}
 	if !due {
 		return
 	}
 	w.p.keyframeWanted.Store(false)
+	logger.Debugf("vp8channel: keyframe")
 	w.ticksSinceKeepalive = 0
 	hdr := w.p.epochHeader()
 	_ = w.p.writeKeyframeLocked(hdr[:])
 }
 
+// reports whether idle frames go out every tick, for a relay slow with a thin
+// stream
+func (p *streamTransport) busy() bool {
+	return p.videoHold > 0 && time.Now().UnixNano()-p.lastData.Load() < int64(keepaliveBusy)
+}
+
 func (p *streamTransport) requestKeyframe() {
-	if p.carrier.answersKeyframeRequests() {
-		p.keyframeWanted.Store(true)
-	}
+	p.keyframeWanted.Store(true)
 }
 
 func (w *writerState) drainControl() bool {
@@ -209,7 +222,7 @@ func (w *writerState) drainData() {
 		return
 	}
 	w.idleTicks++
-	if w.idleTicks >= w.keepaliveEvery {
+	if w.idleTicks >= w.keepaliveEvery || w.p.busy() {
 		w.idleTicks = 0
 		hdr := w.p.epochHeader()
 		_ = w.writeSample(hdr[:])
@@ -248,6 +261,10 @@ func (p *streamTransport) writerLoop() {
 
 	w := newWriterState(p)
 	defer w.releasePending()
+	if p.keyframesAsked { // the first frame is a keyframe
+		w.ticksSinceKeepalive = w.askedGap
+		p.keyframeWanted.Store(true)
+	}
 
 	for {
 		select {
@@ -277,10 +294,6 @@ func (p *streamTransport) peerWriterPump(lane dataLane, done <-chan struct{}) {
 	ticker := time.NewTicker(p.frameInterval)
 	defer ticker.Stop()
 
-	// inject a decodable VP8 keyframe on the same cadence writerLoop uses for
-	// the client->server path
-	keyframeEvery := max(int(forceKeepalivePeriod/p.frameInterval), 1)
-	ticksSinceKeyframe := 0
 	defer lane.release()
 
 	for {
@@ -290,12 +303,6 @@ func (p *streamTransport) peerWriterPump(lane dataLane, done <-chan struct{}) {
 		case <-done:
 			return
 		case <-ticker.C:
-			ticksSinceKeyframe++
-			if ticksSinceKeyframe >= keyframeEvery {
-				ticksSinceKeyframe = 0
-				hdr := p.epochHeader()
-				_ = p.writeSampleLocked(hdr[:])
-			}
 			lane.flush(p, p.writeSampleLocked)
 		}
 	}

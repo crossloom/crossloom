@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/pion/webrtc/v4"
 
@@ -58,6 +59,17 @@ func PublishRateLimit(session any) int {
 		return 0
 	}
 	return limited.PublishRateLimit()
+}
+
+// says how much the engine's relay adds to a round trip, 0 when the engine names
+// nothing
+func (v *EngineVideoSession) VideoHold() time.Duration { return VideoHold(v.session) }
+
+func VideoHold(session any) time.Duration {
+	if holder, ok := session.(engine.VideoHolder); ok {
+		return holder.VideoHold()
+	}
+	return 0
 }
 
 // forwards the codec the engine's service takes, "" when the engine names none

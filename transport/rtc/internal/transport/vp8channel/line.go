@@ -23,6 +23,8 @@ const (
 // how many segments a data lane may have under way for the line in front of its
 // peer
 type lineWindow struct {
+	// what the relay itself may add to a round trip, not taken for a queue
+	relay time.Duration
 	// the window, zero before the first change. queued says it has met a queue
 	limit  int
 	queued bool
@@ -66,7 +68,7 @@ func (w *lineWindow) judge(now int64, trip time.Duration, underway, most int) bo
 		return false
 	}
 	w.low = min(cmp.Or(w.low, trip), trip)
-	if w.low >= w.least+lineClear && settled < lineLook {
+	if w.low >= w.least+w.relay+lineClear && settled < lineLook {
 		return false
 	}
 	w.heldAt = 0
@@ -76,7 +78,7 @@ func (w *lineWindow) judge(now int64, trip time.Duration, underway, most int) bo
 
 // the window after one of limit segments with underway not answered
 func (w *lineWindow) next(limit, underway int) int {
-	over, aim := w.low-w.least, w.least+lineAim
+	over, aim := w.low-w.least-w.relay, w.least+w.relay+lineAim
 	if over <= lineQueued {
 		w.before = 0
 		switch {

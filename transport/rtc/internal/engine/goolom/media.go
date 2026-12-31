@@ -14,6 +14,10 @@ import (
 	"github.com/crossloom/crossloom/transport/rtc/internal/protect"
 )
 
+// a video of more than 0.3 mbit/s spends some 430 ms in the relay and a smaller
+// one 150
+func (s *Session) VideoHold() time.Duration { return 400 * time.Millisecond }
+
 func (s *Session) setupPeerConnections(config webrtc.Configuration) error {
 	api, err := newWebRTCAPI(s.resolver, s.pion)
 	if err != nil {

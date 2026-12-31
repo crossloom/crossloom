@@ -321,6 +321,7 @@ func (p *streamTransport) peerSessionFor(epoch uint32) *peerSession {
 		window: func(segments int) { data.sess.SetWindows(segments, 0) },
 		trip:   data.trip,
 		name:   "peer " + peerID,
+		line:   lineWindow{relay: p.videoHold},
 	}, sess.done)
 
 	return sess

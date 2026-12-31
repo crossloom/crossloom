@@ -33,6 +33,7 @@ var (
 	ErrRoomGone        = errors.New("mtslink: the service has no such room")
 	ErrNoSession       = errors.New("mtslink: the event has no session")
 	ErrNotAccepted     = errors.New("mtslink: the service did not accept the guest")
+	ErrNotLetIn        = errors.New("mtslink: guests are not let in: the meeting is not started or has a waiting room")
 	ErrBadStatus       = errors.New("mtslink: unexpected status")
 	ErrIncompleteReply = errors.New("mtslink: incomplete reply")
 	ErrConferenceID    = errors.New("mtslink: conference id is not a number")
@@ -143,6 +144,8 @@ func (c call) do(ctx context.Context, client *http.Client, cookies string) ([]by
 	case c.want:
 	case http.StatusNotFound, http.StatusNotAcceptable, http.StatusGone:
 		return nil, nil, fmt.Errorf("%s: %w", c.name, ErrRoomGone)
+	case http.StatusForbidden:
+		return nil, nil, fmt.Errorf("%s: %w", c.name, ErrNotLetIn)
 	default:
 		return nil, nil, fmt.Errorf("%s: %w %d", c.name, ErrBadStatus, resp.StatusCode)
 	}
