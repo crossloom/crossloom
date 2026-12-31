@@ -18,8 +18,6 @@ func put(l slog.Level, format string, v []any) {
 
 func on(l slog.Level) bool { return slog.Default().Enabled(context.Background(), l) }
 
-func IsVerbose() bool { return on(slog.LevelDebug) }
-
 func Debugf(format string, v ...any)   { put(slog.LevelDebug, format, v) }
 func Verbosef(format string, v ...any) { put(slog.LevelDebug, format, v) }
 func Infof(format string, v ...any)    { put(slog.LevelInfo, format, v) }

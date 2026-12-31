@@ -69,9 +69,8 @@ var services = map[string]struct {
 	token   bool
 	channel string
 }{
-	"jitsi": {}, "telemost": {}, "mtslink": {}, "vkteams": {},
+	"jitsi": {}, "telemost": {}, "salutejazz": {}, "mtslink": {}, "vkteams": {},
 	"max":   {token: true},
-	"dion":  {channel: "vp8channel"},
 	"ktalk": {channel: "datachannel"},
 }
 

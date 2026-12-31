@@ -12,9 +12,6 @@ copyright (C) 2026 zarazaex, wtfpl
 
 code in internal/ taken from or written after other projects:
 
-  engine/dion, auth/dion
-      https://github.com/kulikov0/whitelist-bypass, mit
-      Copyright (c) 2026
   mux https://github.com/xtaci/smux, mit
       Copyright (c) 2016-2017 xtaci
   kcp https://github.com/xtaci/kcp-go, mit

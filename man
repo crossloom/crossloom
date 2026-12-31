@@ -263,6 +263,8 @@ transports
               type: telemost          passes next to nothing of the channels
                                       since october 2026
                 room: number          or the link
+              type: salutejazz
+                room: code:password
               type: vkteams
                 room: https://calls.myteam.mail.ru/join/id
               type: max               each side needs its own account
@@ -271,8 +273,6 @@ transports
                                       storage of web.max.ru
               type: mtslink           a meeting without a waiting room
                 room: https://my.mts-link.ru/j/owner/event
-              type: dion              a meeting with guest access
-                room: https://dion.vc/event/name
               type: ktalk             a room with guest access
                 room: https://space.ktalk.ru/name
               type: direct            a livekit server
@@ -304,9 +304,10 @@ transports
                   parity: 20          percent of reed-solomon data, 0-200
               the numbers are the ones olcrtc recommends, there are no
               defaults. by service:
-              datachannel             jitsi, max, ktalk, direct
+              datachannel             jitsi, salutejazz, max, ktalk,
+                                      direct
               vp8channel              jitsi, telemost, vkteams, mtslink,
-                                      dion, direct
+                                      direct
               seichannel              jitsi, direct
               videochannel            jitsi, telemost, vkteams, direct
               channel_id: string      optional; ends with another one are not
