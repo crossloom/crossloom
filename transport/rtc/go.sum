@@ -1,5 +1,5 @@
-github.com/crossloom/crossloom v0.2026.1231 h1:n1G3TCV87Ri4NTNDOhWkIoFwG1qnCy80n4CMkAmjjW0=
-github.com/crossloom/crossloom v0.2026.1231/go.mod h1:dlmGyFa3KWg3Ww7YMzbEPvQtDMiJRYiVsHhhY2k1q1c=
+github.com/crossloom/crossloom v0.2027.101 h1:Sufp4rWNpRZTB9A+D1HWm6vRg8PlP1G7hNSNPvDyvMo=
+github.com/crossloom/crossloom v0.2027.101/go.mod h1:jZcR79N6E22vyf+YihpBCYaaEr1OIqQKWv6gPR3FYxs=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
 github.com/google/uuid v1.6.0/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
 github.com/pion/datachannel v1.6.0 h1:XecBlj+cvsxhAMZWFfFcPyUaDZtd7IJvrXqlXD/53i0=

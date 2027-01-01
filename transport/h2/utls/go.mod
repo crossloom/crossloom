@@ -3,8 +3,8 @@ module github.com/crossloom/crossloom/transport/h2/utls
 go 1.27.4
 
 require (
-	github.com/crossloom/crossloom v0.2026.1231
-	github.com/crossloom/crossloom/transport/h2 v0.2026.1231
+	github.com/crossloom/crossloom v0.2027.101
+	github.com/crossloom/crossloom/transport/h2 v0.2027.101
 	github.com/refraction-networking/utls v1.8.3-0.20261118233537-360383f893fb
 	golang.org/x/crypto v0.61.0
 	golang.org/x/net v0.65.0

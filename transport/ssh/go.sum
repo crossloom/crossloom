@@ -1,5 +1,5 @@
-github.com/crossloom/crossloom v0.2026.1231 h1:n1G3TCV87Ri4NTNDOhWkIoFwG1qnCy80n4CMkAmjjW0=
-github.com/crossloom/crossloom v0.2026.1231/go.mod h1:dlmGyFa3KWg3Ww7YMzbEPvQtDMiJRYiVsHhhY2k1q1c=
+github.com/crossloom/crossloom v0.2027.101 h1:Sufp4rWNpRZTB9A+D1HWm6vRg8PlP1G7hNSNPvDyvMo=
+github.com/crossloom/crossloom v0.2027.101/go.mod h1:jZcR79N6E22vyf+YihpBCYaaEr1OIqQKWv6gPR3FYxs=
 github.com/crossloom/crypto v0.2026.1229 h1:4fnWvIIrun67n2kDZmLK66dG0gGsKitMlkOO9qWyn8E=
 github.com/crossloom/crypto v0.2026.1229/go.mod h1:l54u0m9TjbiNY14sSz4yvURRqI/uXRkAWiyPdIIFYWk=
 golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=

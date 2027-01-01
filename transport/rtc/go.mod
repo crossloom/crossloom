@@ -3,7 +3,7 @@ module github.com/crossloom/crossloom/transport/rtc
 go 1.27.4
 
 require (
-	github.com/crossloom/crossloom v0.2026.1231
+	github.com/crossloom/crossloom v0.2027.101
 	github.com/pion/dtls/v3 v3.1.14
 	github.com/pion/ice/v4 v4.2.7
 	github.com/pion/interceptor v0.1.45

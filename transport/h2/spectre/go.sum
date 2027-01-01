@@ -1,7 +1,7 @@
-github.com/crossloom/crossloom v0.2026.1231 h1:n1G3TCV87Ri4NTNDOhWkIoFwG1qnCy80n4CMkAmjjW0=
-github.com/crossloom/crossloom v0.2026.1231/go.mod h1:dlmGyFa3KWg3Ww7YMzbEPvQtDMiJRYiVsHhhY2k1q1c=
-github.com/crossloom/crossloom/transport/h2 v0.2026.1231 h1:mz9UP/QfZ8xDQxiayKtExKyjoQnwE6FTblFeSTCpDKY=
-github.com/crossloom/crossloom/transport/h2 v0.2026.1231/go.mod h1:RqURewlxOwE/UH7ZRku9bxmRNpIpeNq6fbiRPV4VQz4=
+github.com/crossloom/crossloom v0.2027.101 h1:Sufp4rWNpRZTB9A+D1HWm6vRg8PlP1G7hNSNPvDyvMo=
+github.com/crossloom/crossloom v0.2027.101/go.mod h1:jZcR79N6E22vyf+YihpBCYaaEr1OIqQKWv6gPR3FYxs=
+github.com/crossloom/crossloom/transport/h2 v0.2027.101 h1:cGVIBT64/ekIgLSMxkgEkXXYOMDiOCMK1jabDjgt8rQ=
+github.com/crossloom/crossloom/transport/h2 v0.2027.101/go.mod h1:c8BXgqAu9WQ/lNP+vL87smQ9PkbqPjC7nJ3aMJL7j+E=
 github.com/crossloom/maquiladora v0.2026.1227 h1:mo3NAOzJaDmwcXUol30eLt6KEraDxqrwTooqaY6slao=
 github.com/crossloom/maquiladora v0.2026.1227/go.mod h1:/8JK97q45+JVMZ2WFr4oeuH0fFA4bYt51oisyQAypaA=
 github.com/crossloom/spectre v0.2026.1231 h1:4jwCFnVGjhK+0sHRPV4mKjsBTIR5K+3WnfYtkYfGduY=
